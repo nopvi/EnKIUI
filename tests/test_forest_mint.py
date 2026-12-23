@@ -922,7 +922,16 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(text.count('require("forest-mint")'), 1)
         self.assertIn("forest-mint: begin", text)
         self.assertTrue((self.fake_home / ".config" / "hypr" / "hyprland.lua.bak.forest-mint").is_file())
-        self.assertIn("hl.on(\"hyprland.start\"", (self.fake_home / ".config" / "hypr" / "forest-mint.lua").read_text())
+        fragment_path = self.fake_home / ".config" / "hypr" / "forest-mint.lua"
+        fragment = fragment_path.read_text()
+        self.assertIn("hl.on(\"hyprland.start\"", fragment)
+        # Centered floating windows + optional hyprbars titlebar loader/config.
+        self.assertIn("forest-mint-float-all-windows", fragment)
+        self.assertIn("hyprbars", fragment)
+        self.assertIn("add_button", fragment)
+        # Regression: loading the plugin during config parse crashed Hyprland.
+        self.assertNotIn("hl.plugin.load", fragment)
+        self.assertTrue(os.access(app_dir / "hypr" / "build-hyprbars.sh", os.X_OK))
 
         # kitty + Starship are synced with the user's existing theme (amber-moss).
         kitty_conf = self.kitty_dir.joinpath("kitty.conf").read_text()

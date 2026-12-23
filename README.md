@@ -24,6 +24,7 @@ window — while replacing every GNOME API with Hyprland / Wayland-native integr
 | GNOME notifications | `swaync` (`swaync-client`) and a D-Bus eavesdrop fallback |
 | GNOME weather / calendar | Open-Meteo (urllib), local ICS calendar, GitHub contributions, RSS |
 | GNOME settings app | `forest-mint-prefs` (4-tab GTK 3 preferences window) |
+| GNOME window drag / titlebar | centered floating window rule + `hyprbars` titlebars (drag with left mouse, close/maximize buttons, double-click maximize) |
 
 The port is completely independent of any other shell/bar you may be running: it does not
 modify or restart your existing bars, notifications daemons, wallpaper daemon or Hyprland
@@ -81,6 +82,7 @@ Optional tools (features degrade gracefully when missing):
 | `ttf-vlgothic` (or `noto-fonts-cjk`) | Japanese lyric glyphs in the Cairo/Pango HUD |
 | `kitty` | terminal palette synced automatically from the active Forest Mint theme |
 | `starship` | shell prompt palette synced automatically with the active theme |
+| `hyprbars` plugin | titlebars for mouse-draggable windows (optional; build with `hypr/build-hyprbars.sh` for Hyprland 0.57.2) |
 
 Check your environment anytime:
 
@@ -102,7 +104,7 @@ The installer works entirely under your home directory and never calls `sudo`:
 | `~/.local/share/forest-mint-hyprland/` | application (`forest_mint` Python package, assets, data, config defaults) |
 | `~/.local/bin/forest-mint`, `forest-mint-prefs`, `forest-mint-data`, `forest-mint-moss`, `forest-mint-uninstall` | command wrappers |
 | `~/.config/forest-mint/` | `config.json`, `todos.json`, `notes.json`, `agenda.ics`, `memory.json` — seeded only if missing |
-| `~/.config/hypr/forest-mint.lua` | Hyprland fragment: autostart, window/layer rules, `SUPER + ALT` keybinds |
+| `~/.config/hypr/forest-mint.lua` | Hyprland fragment: autostart, centered floating windows, titlebar loader, window/layer rules, `SUPER + ALT` keybinds |
 | `~/.config/hypr/hyprland.lua` | gets `require("forest-mint")` appended between `forest-mint: begin/end` markers (backup kept) |
 | `~/.config/kitty/forest-mint-theme.conf` | kitty palette generated from the active theme; a marker-guarded `include` is added to `kitty.conf` if it exists |
 | `~/.config/starship.toml` | `[palettes.noctalia]` colours updated in place if Starship is configured |
@@ -123,6 +125,28 @@ marker-guarded `source = ~/.config/hypr/forest-mint.conf` instead.
 
 Installer flags: `--no-hypr` (skip Hyprland integration), `--skip-checks` (skip dependency
 probe), `--help`.
+
+### Floating windows & mouse-draggable titlebars
+
+The Hyprland fragment adds a `forest-mint-float-all-windows` rule (every app opens as a
+centered floating window) and, when the optional **hyprbars** plugin is installed, a
+Forest Mint titlebar on every window. Click and drag the titlebar with the plain left mouse
+button to move a window, double-click it to toggle maximize, and use the right-hand buttons
+to close (`✕`) or maximize (`□`).
+
+Build and install the plugin for Hyprland 0.57.2 (needs `git`, `make`, `g++`,
+`pkg-config`, `hyprland` headers):
+
+```bash
+./hypr/build-hyprbars.sh
+# load it once in the current session (or just log out and back in):
+hyprctl plugin load ~/.local/lib/hyprland/hyprbars.so
+```
+
+The fragment loads `~/.local/lib/hyprland/hyprbars.so` automatically on login if the file
+exists. Delete the `forest-mint-float-all-windows` rule and the `hyprbars` block in
+`~/.config/hypr/forest-mint.lua` if you prefer tiling windows without titlebars; the
+installer never overwrites your edits until re-run.
 
 ### Uninstall
 
@@ -358,6 +382,7 @@ forest-mint-hyprland/
 ├── docs/                 English showcase website (index.html, styles.css, site.js)
 │   └── screenshots/      live captures attached to each feature commit
 ├── hypr/forest-mint.lua  Hyprland fragment (Lua config, 0.57+)
+├── hypr/build-hyprbars.sh  builds the pinned hyprbars titlebar plugin
 ├── tests/                unit + integration tests
 ├── config.json           default configuration
 ├── install.sh            user-level installer
@@ -395,6 +420,12 @@ isolated-HOME installer/uninstaller run.
   exclusive zone (waybar) stays where it is and the HUD covers the full monitor underneath it.
 - **A layer surface needs blur** — ensure `decoration:blur` is enabled and the fragment's
   `forest-mint-panel` layer rules are loaded; panels stay legible either way.
+- **No titlebars / windows do not float** — check that `forest-mint.lua` is required from
+  `hyprland.lua` and reload (`hyprctl reload`). Titlebars also need the plugin:
+  `ls ~/.local/lib/hyprland/hyprbars.so` and `hyprctl plugin list`; build it with
+  `~/.local/share/forest-mint-hyprland/hypr/build-hyprbars.sh` if missing. Never call
+  `hl.plugin.load()` while the config is parsed — the fragment loads it on
+  `hyprland.start` via `hyprctl plugin load` to avoid a reload loop.
 
 ## Credits & License
 

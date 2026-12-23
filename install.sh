@@ -5,7 +5,8 @@
 #   ~/.local/share/forest-mint-hyprland   application files
 #   ~/.local/bin/forest-mint*             command wrappers
 #   ~/.config/forest-mint                 configuration + data (seeded, never overwritten)
-#   ~/.config/hypr/forest-mint.lua        Hyprland autostart, window/layer rules, keybinds
+#   ~/.config/hypr/forest-mint.lua        Hyprland fragment: autostart, floating windows,
+#                                         mouse-draggable titlebar loader, rules, keybinds
 #   ~/.config/hypr/hyprland.lua           adds `require("forest-mint")` (backed up first)
 #
 # The live Hyprland session is NOT reloaded automatically.  After installing,
@@ -103,7 +104,8 @@ if [ "$SRC_DIR" != "$APP_DIR" ]; then
 else
   say "already running from the install directory; keeping files in place"
 fi
-chmod +x "$APP_DIR"/bin/forest-mint* "$APP_DIR"/install.sh "$APP_DIR"/uninstall.sh 2>/dev/null || true
+chmod +x "$APP_DIR"/bin/forest-mint* "$APP_DIR"/install.sh "$APP_DIR"/uninstall.sh \
+         "$APP_DIR"/hypr/build-hyprbars.sh 2>/dev/null || true
 say "package files -> $APP_DIR"
 
 # ---------------------------------------------------------------- wrappers
@@ -160,7 +162,9 @@ fi
 if [ "$WITH_HYPR" -eq 1 ]; then
   head1 "Hyprland integration in $HYPR_DIR"
   if [ -d "$HYPR_DIR" ]; then
+    HYPR_LUA=0
     if [ -f "$HYPR_DIR/hyprland.lua" ]; then
+      HYPR_LUA=1
       install -m 644 "$APP_DIR/hypr/forest-mint.lua" "$HYPR_DIR/forest-mint.lua"
       say "wrote $HYPR_DIR/forest-mint.lua"
       if grep -q 'require("forest-mint")' "$HYPR_DIR/hyprland.lua"; then
@@ -210,8 +214,13 @@ EOF
         say "added source of forest-mint.conf to hyprland.conf"
       fi
     else
+      HYPR_LUA=1
       install -m 644 "$APP_DIR/hypr/forest-mint.lua" "$HYPR_DIR/forest-mint.lua"
       say "wrote $HYPR_DIR/forest-mint.lua (add require(\"forest-mint\") to your Hyprland config)"
+    fi
+    if [ "$HYPR_LUA" -eq 1 ] && [ ! -f "$HOME/.local/lib/hyprland/hyprbars.so" ]; then
+      say "hyprbars titlebar plugin not found — floating windows still work; build titlebars with:"
+      say "  $APP_DIR/hypr/build-hyprbars.sh"
     fi
   else
     say "$HYPR_DIR not found — skipping Hyprland autostart/keybinds (use --no-hypr to silence)"
