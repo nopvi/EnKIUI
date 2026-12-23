@@ -72,7 +72,7 @@ CONFIG_DOCS = {
     "layout_edit_mode": ("Allow drag-and-drop repositioning of HUD panels", "true | false"),
     "widget_positions": ("Saved [x, y] HUD coordinates for widget panels", "JSON object"),
     "collapsed_sections": ("Section headers kept collapsed across reloads", "JSON array"),
-    "moss": ("Moss companion customization", "JSON object: name, species (moss|pebble|bramble|lumi|pip), skin (terracotta|forest-moss|ocean-slime|sakura-puff|midnight-ink), scale, roam_enabled, sleep_timeout_sec, show_thought_bubbles, show_fireflies, show_on_lock_screen, greeting_on_unlock, greeting_text"),
+    "moss": ("Desktop pet customization", "JSON object: name, species (bulbasaur|moss|pebble|bramble|lumi|pip), skin (bulbasaur-green|terracotta|forest-moss|ocean-slime|sakura-puff|midnight-ink), scale, roam_enabled, sleep_timeout_sec, show_thought_bubbles, show_fireflies, show_on_lock_screen, greeting_on_unlock, greeting_text"),
     "widgets": ("Per-widget on/off toggles", "JSON object: clock, weather, todos, music, lyrics, focus, notifications, agenda, system, notes, github, rss, docker, smarthome, ai, moss — set any to false to hide it"),
     "refresh_intervals": ("Widget refresh rates in seconds", "JSON object: clock_sec, system_sec, mpris_sec, docker_sec, agenda_sec, weather_sec, github_sec, rss_sec"),
 }

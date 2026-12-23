@@ -410,20 +410,24 @@ class PrefsWindow(Gtk.Window):
         box.pack_start(_section("Companion"),
                        False, False, 0)
         self.moss_enabled_sw = _switch(cfg.get("moss_enabled", True) is not False)
-        box.pack_start(_row("Show Moss companion", self.moss_enabled_sw), False, False, 0)
+        box.pack_start(_row("Show desktop pet", self.moss_enabled_sw), False, False, 0)
 
-        self.moss_name_entry = _entry(moss.get("name", "Moss") or "Moss", "Moss", width=200)
+        default_species = "bulbasaur"
+        species_cur = moss.get("species") if moss.get("species") in COMPANION_SPECIES else default_species
+        default_skin = COMPANION_SPECIES[species_cur].get("default_skin", "bulbasaur-green")
+        default_name = COMPANION_SPECIES[species_cur].get("default_name", "Bulbasaur")
+        self.moss_name_entry = _entry(moss.get("name", default_name) or default_name, default_name, width=200)
         box.pack_start(_row("Name", self.moss_name_entry), False, False, 0)
 
         species_opts = [(k, v.get("label", k)) for k, v in COMPANION_SPECIES.items()]
-        self.moss_species_combo = _combo(species_opts, moss.get("species", "moss"))
+        self.moss_species_combo = _combo(species_opts, species_cur)
         box.pack_start(_row("Species", self.moss_species_combo,
-                            "Moss sproutling, Pebble frog, Bramble pine buddy, Lumi wisp or Pip fox spirit."),
+                            "Bulbasaur green Pokémon, Moss sproutling, Pebble frog, Bramble pine buddy, Lumi wisp or Pip fox spirit."),
                        False, False, 0)
-        self._species_prev = moss.get("species", "moss")
+        self._species_prev = species_cur
 
         skin_opts = [(k, v.get("label", k)) for k, v in MOSS_SKINS.items()]
-        self.moss_skin_combo = _combo(skin_opts, moss.get("skin", "terracotta"))
+        self.moss_skin_combo = _combo(skin_opts, moss.get("skin", default_skin))
         box.pack_start(_row("Skin", self.moss_skin_combo), False, False, 0)
 
         self.moss_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.7, 1.5, 0.05)
@@ -647,11 +651,11 @@ class PrefsWindow(Gtk.Window):
 
         moss_old = cfg.get("moss") if isinstance(cfg.get("moss"), dict) else {}
         moss = dict(moss_old)
-        species = self.moss_species_combo.get_active_id() or "moss"
+        species = self.moss_species_combo.get_active_id() or "bulbasaur"
         moss.update({
-            "name": text(self.moss_name_entry) or "Moss",
+            "name": text(self.moss_name_entry) or COMPANION_SPECIES.get(species, {}).get("default_name", "Bulbasaur"),
             "species": species,
-            "skin": self.moss_skin_combo.get_active_id() or "terracotta",
+            "skin": self.moss_skin_combo.get_active_id() or COMPANION_SPECIES.get(species, {}).get("default_skin", "bulbasaur-green"),
             "scale": round(float(self.moss_scale.get_value()), 2),
             "roam_enabled": bool(self.moss_roam_sw.get_active()),
             "sleep_timeout_sec": int(self.moss_sleep_spin.get_value()),

@@ -2,7 +2,8 @@
 
 Mirrors ``extension/themes.js`` from the original GNOME edition so the port
 keeps the same five color schemes, auto-wallpaper mode, custom overrides,
-five Moss skins, five companion species and three widget layout presets.
+companion skins, companion species (including the green Pokémon Bulbasaur)
+and three widget layout presets.
 """
 
 import re
@@ -65,8 +66,15 @@ THEME_PRESETS = {
 }
 
 MOSS_SKINS = {
+    "bulbasaur-green": {
+        "label": "Bulbasaur Green",
+        "body": "#58c66b", "highlight": "#8ee89b", "belly": "#7fdc8a",
+        "shadow": "#2f8f4e", "leaf": "#a7f3ce", "leaf_hi": "#d1fae5",
+        "stem": "#2d6a4f", "bulb": "#3fa85b", "bulb_dark": "#236b3b",
+        "bulb_hi": "#9be37a", "spot": "#2f8f58",
+    },
     "terracotta": {
-        "label": "Terracotta (Default)",
+        "label": "Terracotta",
         "body": "#d97756", "highlight": "#ec9677", "belly": "#e68a6a",
         "shadow": "#b5593b", "leaf": "#7ad18a", "leaf_hi": "#b5f0c0",
         "stem": "#4d9b5c",
@@ -98,6 +106,7 @@ MOSS_SKINS = {
 }
 
 COMPANION_SPECIES = {
+    "bulbasaur": {"label": "Bulbasaur (Green Pokémon)", "default_name": "Bulbasaur", "default_skin": "bulbasaur-green"},
     "moss": {"label": "Moss (Sproutling)", "default_name": "Moss", "default_skin": "terracotta"},
     "pebble": {"label": "Pebble (Forest Frog)", "default_name": "Pebble", "default_skin": "forest-moss"},
     "bramble": {"label": "Bramble (Pine Buddy)", "default_name": "Bramble", "default_skin": "terracotta"},
@@ -144,7 +153,9 @@ def hex_to_rgb_tuple(hex_color, fallback="156, 246, 200"):
 def resolve_moss_config(cfg=None):
     cfg = cfg or {}
     mc = cfg.get("moss") if isinstance(cfg.get("moss"), dict) else {}
-    skin_key = mc.get("skin") if mc.get("skin") in MOSS_SKINS else "terracotta"
+    species = mc.get("species") if mc.get("species") in COMPANION_SPECIES else "bulbasaur"
+    default_skin = COMPANION_SPECIES[species].get("default_skin", "bulbasaur-green")
+    skin_key = mc.get("skin") if mc.get("skin") in MOSS_SKINS else default_skin
     try:
         scale_raw = float(mc.get("scale", 1.0))
     except (TypeError, ValueError):
@@ -156,8 +167,8 @@ def resolve_moss_config(cfg=None):
         sleep_raw = 25
     sleep_timeout = max(10.0, sleep_raw)
     name = mc.get("name")
-    name = name.strip() if isinstance(name, str) and name.strip() else "Moss"
-    species = mc.get("species") if mc.get("species") in COMPANION_SPECIES else "moss"
+    default_name = COMPANION_SPECIES[species].get("default_name", "Bulbasaur")
+    name = name.strip() if isinstance(name, str) and name.strip() else default_name
     greeting = mc.get("greeting_text")
     return {
         "name": name,

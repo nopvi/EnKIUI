@@ -224,8 +224,8 @@ Four tabs:
    (Forest Mint, Midnight Cyan, Amber Moss, Sakura Dusk, Monochrome Slate, Auto Wallpaper) and
    custom colour overrides (hex colours + surface RGB) with reset.
 2. **Widgets** — layout presets (Full HUD, Minimal, Focus Mode) and a switch per widget.
-3. **Moss** — enable, name, species (Moss/Pebble/Bramble/Lumi/Pip), skin (Terracotta,
-   Forest Moss, Ocean Slime, Sakura Puff, Midnight Ink), size, roam, sleep timeout, thought
+3. **Moss / pet** — enable, name, species (Bulbasaur green Pokémon/Moss/Pebble/Bramble/Lumi/Pip),
+   skin (Bulbasaur Green, Terracotta, Forest Moss, Ocean Slime, Sakura Puff, Midnight Ink), size, roam, sleep timeout, thought
    bubbles, fireflies, greeting, lock-screen visibility, play buttons.
 4. **AI & Integrations** — FreeLLM URL/key/model/voice, Home Assistant URL/token, Matter hub,
    Bluetooth speaker MAC/name, router IP, GitHub username, RSS URL/label, todos/notes/ICS

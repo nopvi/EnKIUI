@@ -518,6 +518,12 @@ class MossState:
         mc = mc or resolve_moss_config({})
         env = env or {}
         sk = mc["skin"]
+        species = mc["species"]
+        is_bulba = species == "bulbasaur"
+        bulb_col = sk.get("bulb") or "#42a85a"
+        bulb_dark = sk.get("bulb_dark") or sk.get("shadow", "#236b3b")
+        bulb_hi = sk.get("bulb_hi") or sk.get("leaf", "#9be37a")
+        spot_col = sk.get("spot") or sk.get("shadow", "#2f8f58")
         cr.save()
         cr.translate(base_x, base_y)
         cr.scale(scale, scale)
@@ -550,6 +556,23 @@ class MossState:
         sx = bx0 + 7.5 + self.sprout_tilt * 0.4
         sy = by0
 
+        # Bulbasaur: the big green bulb sits on the back behind the body.
+        if is_bulba:
+            self._cell(cr, ox, oy, bx0 + 7.0, by0 - 3.4, 10.4, 7.8, bulb_dark)
+            self._cell(cr, ox, oy, bx0 + 6.4, by0 - 4.2, 10.8, 6.8, bulb_col)
+            self._cell(cr, ox, oy, bx0 + 7.2, by0 - 5.6, 9.2, 2.2, bulb_col)
+            self._cell(cr, ox, oy, bx0 + 8.4, by0 - 6.4, 6.8, 1.6, bulb_col)
+            self._cell(cr, ox, oy, bx0 + 9.4, by0 - 6.6, 3.8, 1.2, bulb_hi)
+            self._cell(cr, ox, oy, bx0 + 11.8, by0 - 6.0, 0.9, 7.4, bulb_dark, 0.75)
+            self._cell(cr, ox, oy, bx0 + 7.0, by0 - 2.2, 8.8, 0.7, bulb_dark, 0.55)
+            self._cell(cr, ox, oy, bx0 + 14.0, by0 - 4.4, 2.0, 1.2, bulb_hi, 0.45)
+            self._cell(cr, ox, oy, bx0 + 6.8, by0 - 1.1, 3.4, 0.9, bulb_hi, 0.5)
+            # Pointy stepped ears.
+            for ear_x in (1.0, 12.6):
+                self._cell(cr, ox, oy, bx0 + ear_x + 0.4, by0 - 1.5, 2.0, 2.1, sk["body"])
+                self._cell(cr, ox, oy, bx0 + ear_x + 0.8, by0 - 2.7, 1.3, 1.4, sk["body"])
+                self._cell(cr, ox, oy, bx0 + ear_x + 0.95, by0 - 1.8, 0.8, 1.1, sk["shadow"], 0.85)
+
         # Back legs
         self._foot(cr, ox, oy, 11.5 - self.foot_dx_l * 0.6, self.foot_lift_l, sk["shadow"], sk["shadow"])
         self._foot(cr, ox, oy, 18.5 + self.foot_dx_r * 0.6, self.foot_lift_r, sk["shadow"], sk["shadow"])
@@ -571,10 +594,15 @@ class MossState:
         hovered = bool(env.get("hovered"))
         wiggle = math.sin(now * 9.0) * 0.7 if (hovered and not self.sleeping and not reduced) else 0.0
         st = self.sprout_tilt + wiggle
-        species = mc["species"]
         hr_now = time.localtime().tm_hour
         hr = time.localtime().tm_hour
-        if species == "lumi":
+        if species == "bulbasaur":
+            # Darker green Bulbasaur patches on forehead and flank.
+            self._cell(cr, ox, oy, bx0 + 2.8, by0 + 0.4, 1.8, 1.2, spot_col)
+            self._cell(cr, ox, oy, bx0 + 11.6, by0 + 0.3, 1.7, 1.1, spot_col)
+            self._cell(cr, ox, oy, bx0 + 1.6, by0 + 5.8, 1.4, 1.4, spot_col)
+            self._cell(cr, ox, oy, bx0 + 13.1, by0 + 6.4, 1.3, 1.2, spot_col)
+        elif species == "lumi":
             self._cell(cr, ox, oy, bx0 + 5.2, by0 + 4.0, 5.6, 3.2, sk["leaf_hi"], 0.55)
         elif species == "pip":
             wag = 0.0 if reduced else math.sin(now * 6.5) * 1.4
@@ -604,7 +632,7 @@ class MossState:
                 self._cell(cr, ox, oy, bx0 + ex_off, sy - 3.2, 3.0, 3.2, sk["body"])
                 self._cell(cr, ox, oy, bx0 + ex_off + 0.6, sy - 4.4, 1.8, 1.6, sk["highlight"])
                 self._cell(cr, ox, oy, bx0 + ex_off + 0.8, sy - 2.4, 1.4, 1.8, "#f4b0c3")
-        else:
+        elif species == "moss":
             self._cell(cr, ox, oy, sx, sy - 2.2, 1.1, 2.4, sk["stem"])
             self._cell(cr, ox, oy, sx - 2.2 + st, sy - 3.6, 2.5, 1.6, sk["leaf"])
             self._cell(cr, ox, oy, sx + 0.8 + st, sy - 3.8, 2.6, 1.6, sk["leaf"])
@@ -640,13 +668,14 @@ class MossState:
             self._cell(cr, ox, oy, ex - 5.4, ey + 2.4, 2.3, 1.3, c_col, c_a)
             self._cell(cr, ox, oy, ex + 3.1, ey + 2.4, 2.3, 1.3, c_col, c_a)
 
-        # Eyes
+        # Eyes (Bulbasaur gets Pokémon red eyes).
+        eye_ink = "#9b2335" if is_bulba else "#241916"
         if self.sleeping or self.eye_state == "lines":
-            self._line(cr, ox, oy, ex - 4.4, ey + 0.8, ex - 2.0, ey + 0.8, "#241916", 1.0)
-            self._line(cr, ox, oy, ex + 2.0, ey + 0.8, ex + 4.4, ey + 0.8, "#241916", 1.0)
+            self._line(cr, ox, oy, ex - 4.4, ey + 0.8, ex - 2.0, ey + 0.8, eye_ink, 1.0)
+            self._line(cr, ox, oy, ex + 2.0, ey + 0.8, ex + 4.4, ey + 0.8, eye_ink, 1.0)
         elif self.mood == "cry":
-            self._line(cr, ox, oy, ex - 4.2, ey + 0.3, ex - 2.0, ey + 1.0, "#241916", 0.9)
-            self._line(cr, ox, oy, ex + 2.0, ey + 1.0, ex + 4.2, ey + 0.3, "#241916", 0.9)
+            self._line(cr, ox, oy, ex - 4.2, ey + 0.3, ex - 2.0, ey + 1.0, eye_ink, 0.9)
+            self._line(cr, ox, oy, ex + 2.0, ey + 1.0, ex + 4.2, ey + 0.3, eye_ink, 0.9)
             for tx in (ex - 3.3, ex + 2.6):
                 tp = (now * 1.9 + (0.4 if tx > ex else 0.0)) % 1.0
                 ty = ey + 1.3 + tp * 4.5
@@ -657,30 +686,30 @@ class MossState:
             jy = math.cos(now * 36.0) * 0.2
             for side in (-3.6, 2.1):
                 self._cell(cr, ox, oy, ex + side - 0.2, ey - 0.4, 2.2, 2.8, "#fff7f2")
-                self._cell(cr, ox, oy, ex + side + 0.35 + jx, ey + 0.3 + jy, 1.2, 1.6, "#241916")
+                self._cell(cr, ox, oy, ex + side + 0.35 + jx, ey + 0.3 + jy, 1.2, 1.6, eye_ink)
                 self._cell(cr, ox, oy, ex + side + 0.45, ey + 0.1, 0.55, 0.55, "#ffffff")
-            self._line(cr, ox, oy, ex - 4.4, ey - 0.7, ex - 1.9, ey - 1.4, "#241916", 0.75)
-            self._line(cr, ox, oy, ex + 1.9, ey - 1.4, ex + 4.4, ey - 0.7, "#241916", 0.75)
+            self._line(cr, ox, oy, ex - 4.4, ey - 0.7, ex - 1.9, ey - 1.4, eye_ink, 0.75)
+            self._line(cr, ox, oy, ex + 1.9, ey - 1.4, ex + 4.4, ey - 0.7, eye_ink, 0.75)
         elif self.eye_state == "happy":
             for side in (-3.6, 2.4):
-                self._cell(cr, ox, oy, ex + side - 0.6, ey + 0.7, 0.9, 0.9, "#241916")
-                self._cell(cr, ox, oy, ex + side + 0.2, ey, 1.0, 0.9, "#241916")
-                self._cell(cr, ox, oy, ex + side + 1.1, ey + 0.7, 0.9, 0.9, "#241916")
+                self._cell(cr, ox, oy, ex + side - 0.6, ey + 0.7, 0.9, 0.9, eye_ink)
+                self._cell(cr, ox, oy, ex + side + 0.2, ey, 1.0, 0.9, eye_ink)
+                self._cell(cr, ox, oy, ex + side + 1.1, ey + 0.7, 0.9, 0.9, eye_ink)
         elif self.eye_state == "closed":
-            self._line(cr, ox, oy, ex - 4.2, ey + 1.0, ex - 2.2, ey + 1.0, "#241916", 0.8)
-            self._line(cr, ox, oy, ex + 2.2, ey + 1.0, ex + 4.2, ey + 1.0, "#241916", 0.8)
+            self._line(cr, ox, oy, ex - 4.2, ey + 1.0, ex - 2.2, ey + 1.0, eye_ink, 0.8)
+            self._line(cr, ox, oy, ex + 2.2, ey + 1.0, ex + 4.2, ey + 1.0, eye_ink, 0.8)
         else:
             is_blink = (not reduced) and self.mood == "calm" and (now % 6.2) < 0.14
             if is_blink:
-                self._line(cr, ox, oy, ex - 4.2, ey + 1.0, ex - 2.2, ey + 1.0, "#241916", 0.85)
-                self._line(cr, ox, oy, ex + 2.2, ey + 1.0, ex + 4.2, ey + 1.0, "#241916", 0.85)
+                self._line(cr, ox, oy, ex - 4.2, ey + 1.0, ex - 2.2, ey + 1.0, eye_ink, 0.85)
+                self._line(cr, ox, oy, ex + 2.2, ey + 1.0, ex + 4.2, ey + 1.0, eye_ink, 0.85)
             else:
                 for side in (-3.6, 2.2):
-                    self._cell(cr, ox, oy, ex + side, ey - 0.3, 1.8, 2.6, "#241916")
+                    self._cell(cr, ox, oy, ex + side, ey - 0.3, 1.8, 2.6, eye_ink)
                     self._cell(cr, ox, oy, ex + side + 0.2, ey - 0.1, 0.7, 0.7, "#fff7f2")
             if self.mood == "thinking":
-                self._line(cr, ox, oy, ex - 4.0, ey - 1.1, ex - 1.8, ey - 0.8, "#241916", 0.7)
-                self._line(cr, ox, oy, ex + 2.0, ey - 1.3, ex + 4.2, ey - 1.5, "#241916", 0.7)
+                self._line(cr, ox, oy, ex - 4.0, ey - 1.1, ex - 1.8, ey - 0.8, eye_ink, 0.7)
+                self._line(cr, ox, oy, ex + 2.0, ey - 1.3, ex + 4.2, ey - 1.5, eye_ink, 0.7)
 
         # Mouth
         if self.sleeping or self.mood == "sleep":
@@ -713,6 +742,11 @@ class MossState:
             self._cell(cr, ox, oy, ex - 1.5, ey + 2.4, 0.8, 0.8, "#241916")
             self._cell(cr, ox, oy, ex - 0.7, ey + 2.9, 1.6, 0.8, "#241916")
             self._cell(cr, ox, oy, ex + 0.9, ey + 2.4, 0.8, 0.8, "#241916")
+
+        # Bulbasaur tiny fangs on happy/calm expressions.
+        if (is_bulba and not self.sleeping and self.mood not in ("sleep", "cry", "carry", "worried", "yawn", "thinking")):
+            self._cell(cr, ox, oy, ex - 2.3, ey + 2.7, 0.7, 0.8, "#fff7f2")
+            self._cell(cr, ox, oy, ex + 1.6, ey + 2.7, 0.7, 0.8, "#fff7f2")
 
         # Berry
         if self.mood == "berry":

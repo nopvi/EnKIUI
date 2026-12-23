@@ -204,9 +204,9 @@ class ThemeTests(unittest.TestCase):
     def test_moss_config_resolution(self):
         from forest_mint.themes import resolve_moss_config
         default = resolve_moss_config({})
-        self.assertEqual(default["name"], "Moss")
-        self.assertEqual(default["species"], "moss")
-        self.assertEqual(default["skin_key"], "terracotta")
+        self.assertEqual(default["name"], "Bulbasaur")
+        self.assertEqual(default["species"], "bulbasaur")
+        self.assertEqual(default["skin_key"], "bulbasaur-green")
         custom = resolve_moss_config({"moss": {
             "name": "  Sprout  ", "species": "pip", "skin": "ocean-slime",
             "scale": 9.0, "sleep_timeout_sec": 1, "show_thought_bubbles": False,
@@ -218,9 +218,12 @@ class ThemeTests(unittest.TestCase):
         self.assertGreaterEqual(custom["sleep_timeout_sec"], 10)
         self.assertFalse(custom["show_thought_bubbles"])
         fallback = resolve_moss_config({"moss": {"species": "dragon", "skin": "plaid", "scale": "x"}})
-        self.assertEqual(fallback["species"], "moss")
-        self.assertEqual(fallback["skin_key"], "terracotta")
+        self.assertEqual(fallback["species"], "bulbasaur")
+        self.assertEqual(fallback["skin_key"], "bulbasaur-green")
         self.assertEqual(fallback["scale"], 1.0)
+        legacy = resolve_moss_config({"moss": {"species": "moss", "skin": "plaid"}})
+        self.assertEqual(legacy["species"], "moss")
+        self.assertEqual(legacy["skin_key"], "terracotta")
 
 
 class TerminalThemeTests(unittest.TestCase):

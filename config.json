@@ -33,9 +33,9 @@
   "focus_auto_break": false,
   "focus_sound": true,
   "moss": {
-    "name": "Moss",
-    "species": "moss",
-    "skin": "terracotta",
+    "name": "Bulbasaur",
+    "species": "bulbasaur",
+    "skin": "bulbasaur-green",
     "scale": 1.0,
     "roam_enabled": true,
     "sleep_timeout_sec": 25,
