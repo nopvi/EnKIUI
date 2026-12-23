@@ -223,6 +223,110 @@ class ThemeTests(unittest.TestCase):
         self.assertEqual(fallback["scale"], 1.0)
 
 
+class TerminalThemeTests(unittest.TestCase):
+    def test_kitty_palette_follows_theme_tokens(self):
+        from forest_mint import terminal
+        from forest_mint.themes import THEME_PRESETS, resolve_theme_tokens
+        built = {}
+        for key in THEME_PRESETS:
+            toks = resolve_theme_tokens({"theme": key})
+            conf = terminal.build_kitty_theme(toks)
+            built[key] = conf
+            self.assertIn("background " + terminal._surface_hex(toks), conf)
+            self.assertIn("foreground " + toks["text"].lower(), conf)
+            self.assertIn("cursor " + toks["accent"].lower(), conf)
+            self.assertIn("selection_background " + toks["accent"].lower(), conf)
+            # All 16 ANSI colours are valid hex values.
+            import re
+            for n in range(16):
+                m = re.search(rf"^color{n}\s+(#[0-9a-fA-F]{{6}})\s*$", conf, re.M)
+                self.assertIsNotNone(m, f"{key}: color{n} missing")
+            self.assertEqual(conf.count("{"), conf.count("}"))
+        self.assertIn("background #091a16", built["forest-mint"])
+        self.assertIn("cursor #9cf6c8", built["forest-mint"])
+        self.assertIn("background #081422", built["midnight-cyan"])
+        self.assertNotEqual(terminal.build_kitty_theme(resolve_theme_tokens({"theme": "forest-mint"})),
+                            terminal.build_kitty_theme(resolve_theme_tokens({"theme": "amber-moss"})))
+
+    def test_sync_terminal_theme_updates_kitty_and_starship_idempotently(self):
+        from forest_mint import terminal
+        from forest_mint.themes import resolve_theme_tokens
+        tmp = Path(tempfile.mkdtemp(prefix="fm-test-term-"))
+        try:
+            kitty = tmp / "kitty"
+            kitty.mkdir()
+            starship = tmp / "starship.toml"
+            starship.write_text(
+                'palette = "noctalia"\n\n[palettes.noctalia]\n'
+                'gold = "#ffd54b"  # accent\n'
+                'void_deep = "#05050f"\n'
+                'void = "#0f1024"\n'
+                'void_surface = "#111320"\n'
+                'void_border = "#1e2030"\n'
+                'teal = "#10f2c1"\n'
+                'teal_dim = "#0dd1a8"\n'
+                'mint = "#e2f4e7"\n'
+                'fg = "#e8e8f0"\n'
+                'fg_dim = "#9a9cb0"\n'
+                'fg_muted = "#6b6d80"\n'
+                'red = "#ff6b6b"\n'
+                'red_bg = "#2a0d0d"\n'
+                'gold_bg = "#2a2408"\n'
+                'teal_bg = "#052a22"\n'
+                'mint_bg = "#0a2a12"\n\n'
+                '[character]\nsuccess_symbol = "[❯](bold fg:gold)"\n',
+                encoding="utf-8",
+            )
+            env = {"XDG_CONFIG_HOME": str(tmp), "HOME": str(tmp)}
+            with mock.patch.dict(os.environ, env, clear=False), \
+                 mock.patch.object(terminal, "_reload_kitty") as reload_mock:
+                for var in ("STARSHIP_CONFIG",):
+                    os.environ.pop(var, None)
+                mint = resolve_theme_tokens({"theme": "forest-mint"})
+                res = terminal.sync_terminal_theme(mint)
+                self.assertEqual(res, {"kitty_changed": True, "starship_changed": True})
+                self.assertEqual(reload_mock.call_count, 1)
+                kconf = (kitty / "forest-mint-theme.conf").read_text()
+                self.assertIn("background #091a16", kconf)
+                self.assertIn("cursor #9cf6c8", kconf)
+                sconf = starship.read_text()
+                self.assertIn('gold = "#9cf6c8"  # accent', sconf)
+                self.assertIn('void = "#091a16"', sconf)
+                self.assertIn("[character]", sconf)
+                self.assertIn('success_symbol = "[❯](bold fg:gold)"', sconf)
+
+                # Same tokens -> no rewrite and no kitty reload signal.
+                res2 = terminal.sync_terminal_theme(mint)
+                self.assertEqual(res2, {"kitty_changed": False, "starship_changed": False})
+                self.assertEqual(reload_mock.call_count, 1)
+
+                # Switching preset updates both files and reloads kitty once.
+                amber = resolve_theme_tokens({"theme": "amber-moss"})
+                res3 = terminal.sync_terminal_theme(amber)
+                self.assertEqual(res3, {"kitty_changed": True, "starship_changed": True})
+                self.assertEqual(reload_mock.call_count, 2)
+                self.assertIn("background #1c150a", (kitty / "forest-mint-theme.conf").read_text())
+                self.assertIn('gold = "#fcd34d"  # accent', starship.read_text())
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_sync_terminal_theme_noop_without_terminal_configs(self):
+        from forest_mint import terminal
+        from forest_mint.themes import resolve_theme_tokens
+        tmp = Path(tempfile.mkdtemp(prefix="fm-test-term-none-"))
+        try:
+            with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(tmp), "HOME": str(tmp)}, clear=False), \
+                 mock.patch.object(terminal, "_reload_kitty") as reload_mock:
+                os.environ.pop("STARSHIP_CONFIG", None)
+                res = terminal.sync_terminal_theme(resolve_theme_tokens({"theme": "forest-mint"}))
+                self.assertEqual(res, {"kitty_changed": False, "starship_changed": False})
+                reload_mock.assert_not_called()
+                self.assertFalse((tmp / "kitty").exists())
+                self.assertFalse((tmp / "starship.toml").exists())
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 class HyprlandTests(unittest.TestCase):
     def test_select_monitor(self):
         from forest_mint.hyprland import select_monitor
@@ -512,8 +616,26 @@ class InstallerTests(unittest.TestCase):
         self.cfg_dir = self.fake_home / ".config" / "forest-mint"
         self.cfg_dir.mkdir(parents=True)
         self.cfg_dir.joinpath("config.json").write_text('{"theme": "amber-moss", "city": "Oslo"}', encoding="utf-8")
+        self.kitty_dir = self.fake_home / ".config" / "kitty"
+        self.kitty_dir.mkdir(parents=True)
+        self.kitty_dir.joinpath("kitty.conf").write_text(
+            "# test kitty config\ninclude mywife-theme.conf\nfont_size 12\n", encoding="utf-8")
+        self.starship_path = self.fake_home / ".config" / "starship.toml"
+        self.starship_path.write_text(
+            'palette = "noctalia"\n\n[palettes.noctalia]\n'
+            'gold = "#ffd54b"\nvoid_deep = "#05050f"\nvoid = "#0f1024"\n'
+            'void_surface = "#111320"\nvoid_border = "#1e2030"\n'
+            'teal = "#10f2c1"\nteal_dim = "#0dd1a8"\nmint = "#e2f4e7"\n'
+            'fg = "#e8e8f0"\nfg_dim = "#9a9cb0"\nfg_muted = "#6b6d80"\n'
+            'red = "#ff6b6b"\nred_bg = "#2a0d0d"\ngold_bg = "#2a2408"\n'
+            'teal_bg = "#052a22"\nmint_bg = "#0a2a12"\n\n'
+            '[character]\nsuccess_symbol = "[❯](bold fg:gold)"\n',
+            encoding="utf-8",
+        )
         self.env = dict(os.environ)
         self.env["HOME"] = str(self.fake_home)
+        self.env["XDG_CONFIG_HOME"] = str(self.fake_home / ".config")
+        self.env.pop("STARSHIP_CONFIG", None)
         # Isolate the IPC socket so wrappers/uninstaller in the fake HOME can
         # never stop a real running Forest Mint daemon.
         run_dir = self.fake_home / "run"
@@ -569,6 +691,19 @@ class InstallerTests(unittest.TestCase):
         self.assertTrue((self.fake_home / ".config" / "hypr" / "hyprland.lua.bak.forest-mint").is_file())
         self.assertIn("hl.on(\"hyprland.start\"", (self.fake_home / ".config" / "hypr" / "forest-mint.lua").read_text())
 
+        # kitty + Starship are synced with the user's existing theme (amber-moss).
+        kitty_conf = self.kitty_dir.joinpath("kitty.conf").read_text()
+        self.assertEqual(kitty_conf.count("# forest-mint: begin"), 1)
+        self.assertEqual(kitty_conf.count("include forest-mint-theme.conf"), 1)
+        self.assertIn("include mywife-theme.conf", kitty_conf)  # original kept, overridden at end
+        kitty_theme = self.kitty_dir.joinpath("forest-mint-theme.conf").read_text()
+        self.assertIn("background #1c150a", kitty_theme)
+        self.assertIn("cursor #fcd34d", kitty_theme)
+        starship_conf = self.starship_path.read_text()
+        self.assertIn('gold = "#fcd34d"', starship_conf)
+        self.assertIn('void_deep = "#1c1406"', starship_conf)
+        self.assertIn("[character]", starship_conf)
+
         # Wrappers work from the installed location.
         ver = subprocess.run([str(bin_dir / "forest-mint"), "--version"], env=self.env,
                              capture_output=True, text=True, timeout=20)
@@ -581,6 +716,8 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(res2.returncode, 0, res2.stderr + res2.stdout)
         self.assertEqual(hypr_lua.read_text().count('require("forest-mint")'), 1)
         self.assertEqual(json.loads((self.cfg_dir / "config.json").read_text())["theme"], "amber-moss")
+        self.assertEqual(self.kitty_dir.joinpath("kitty.conf").read_text().count("# forest-mint: begin"), 1)
+        self.assertEqual(self.kitty_dir.joinpath("kitty.conf").read_text().count("include forest-mint-theme.conf"), 1)
 
         # Uninstall --purge removes everything and strips the include block.
         res3 = subprocess.run([str(bin_dir / "forest-mint-uninstall"), "--purge"], env=self.env,
@@ -592,6 +729,11 @@ class InstallerTests(unittest.TestCase):
         self.assertNotIn("forest-mint", hypr_lua.read_text())
         self.assertIn('require("autostart")', hypr_lua.read_text())
         self.assertFalse((self.fake_home / ".config" / "hypr" / "forest-mint.lua").exists())
+        self.assertFalse(self.kitty_dir.joinpath("forest-mint-theme.conf").exists())
+        kitty_after = self.kitty_dir.joinpath("kitty.conf").read_text()
+        self.assertNotIn("forest-mint", kitty_after)
+        self.assertIn("include mywife-theme.conf", kitty_after)
+        self.assertIn("font_size 12", kitty_after)
 
 
 if __name__ == "__main__":

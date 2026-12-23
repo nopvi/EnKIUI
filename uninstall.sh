@@ -9,6 +9,7 @@ APP_DIR="$HOME/.local/share/forest-mint-hyprland"
 CONFIG_DIR="${FOREST_MINT_CONFIG_DIR:-$HOME/.config/forest-mint}"
 CACHE_DIR="${FOREST_MINT_CACHE_DIR:-$HOME/.cache/forest-mint}"
 HYPR_DIR="$HOME/.config/hypr"
+KITTY_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/kitty"
 PURGE=0
 
 usage() {
@@ -96,6 +97,17 @@ if [ "$WITH_HYPR" -eq 1 ] && [ -d "$HYPR_DIR" ]; then
     fi
   fi
   say "backups kept (if any): hyprland.lua.bak.forest-mint / hyprland.conf.bak.forest-mint"
+fi
+
+printf '== Removing terminal theme\n'
+if [ -f "$KITTY_DIR/kitty.conf" ]; then
+  if strip_block "$KITTY_DIR/kitty.conf" '# forest-mint: begin' '# forest-mint: end'; then
+    say "removed forest-mint include from kitty.conf"
+  fi
+fi
+if [ -f "$KITTY_DIR/forest-mint-theme.conf" ]; then
+  rm -f "$KITTY_DIR/forest-mint-theme.conf"
+  say "$KITTY_DIR/forest-mint-theme.conf"
 fi
 
 if [ "$PURGE" -eq 1 ]; then

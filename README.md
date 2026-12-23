@@ -52,6 +52,8 @@ Optional tools (features degrade gracefully when missing):
 | `curl`, `docker`, `grim`/`slurp` | optional integrations / screenshots |
 | `python-pykakasi` | kanji/kana → Hepburn romaji line under Japanese synced lyrics |
 | `ttf-vlgothic` (or `noto-fonts-cjk`) | Japanese lyric glyphs in the Cairo/Pango HUD |
+| `kitty` | terminal palette synced automatically from the active Forest Mint theme |
+| `starship` | shell prompt palette synced automatically with the active theme |
 
 Check your environment anytime:
 
@@ -75,6 +77,8 @@ The installer works entirely under your home directory and never calls `sudo`:
 | `~/.config/forest-mint/` | `config.json`, `todos.json`, `notes.json`, `agenda.ics`, `memory.json` — seeded only if missing |
 | `~/.config/hypr/forest-mint.lua` | Hyprland fragment: autostart, window/layer rules, `SUPER + ALT` keybinds |
 | `~/.config/hypr/hyprland.lua` | gets `require("forest-mint")` appended between `forest-mint: begin/end` markers (backup kept) |
+| `~/.config/kitty/forest-mint-theme.conf` | kitty palette generated from the active theme; a marker-guarded `include` is added to `kitty.conf` if it exists |
+| `~/.config/starship.toml` | `[palettes.noctalia]` colours updated in place if Starship is configured |
 
 The installer does **not** reload your running Hyprland session. After installing:
 
@@ -102,8 +106,9 @@ forest-mint-uninstall --no-hypr  # leave ~/.config/hypr untouched
 ```
 
 The uninstaller stops the daemon, removes only files installed by `install.sh`, strips the
-`forest-mint: begin/end` include block and keeps the `*.bak.forest-mint` backups. Run
-`hyprctl reload` (or log out) to drop the keybinds from the running session.
+`forest-mint: begin/end` include blocks (Hyprland and kitty) and removes the generated
+`forest-mint-theme.conf`, keeping the `*.bak.forest-mint` backups. Run `hyprctl reload`
+(or log out) to drop the keybinds from the running session.
 
 ## Using Forest Mint
 
@@ -134,8 +139,8 @@ desktop.
 
 ### Rail (left or right edge)
 
-Launcher, show desktop (toggles an empty special workspace), Hyprland workspace dots, running
-window icons, vertical label (click → control hub), compact date/time, AI mic, volume
+Launcher, show desktop (toggles an empty special workspace), numbered workspace buttons
+**1–6** above the running window icons, vertical label (click → control hub), compact date/time, AI mic, volume
 (click popover, scroll to adjust), Wi-Fi popover, Bluetooth toggle, battery, preferences, control
 hub, power menu and app drawer. Switch the edge in preferences or with
 `rail_position: "right"`; the rail reserves a 54 px exclusive zone so tiled windows never sit
@@ -194,6 +199,17 @@ monitor; `forest-mint wallpaper /path/to/image.png` applies another image. The d
 applies the bundled default once at startup **only when no wallpaper is active**, so an
 existing or user-chosen wallpaper is never overwritten. The **Auto Wallpaper** theme reads
 the currently displayed wallpaper (via `awww`/`swww` or `hyprpaper`) for its palette.
+
+### Terminal theme sync
+
+The daemon keeps `kitty` and the Starship prompt in sync with the active Forest Mint theme
+(presets, custom colour overrides and Auto Wallpaper). On startup and whenever the theme
+changes it writes `~/.config/kitty/forest-mint-theme.conf` (background/foreground, cursor,
+selection, tabs and ANSI palette derived from the resolved theme tokens) and sends `SIGUSR1`
+to running kitty instances so the palette updates live. If `~/.config/starship.toml` contains
+a `[palettes.noctalia]` block, its colour values are updated in place while the prompt layout
+is preserved. `forest-mint reload` re-applies the sync on demand. If there is no kitty config
+directory or Starship config, nothing is created.
 
 ### Preferences window
 
@@ -268,7 +284,7 @@ Environment overrides (handy for testing): `FOREST_MINT_CONFIG_DIR`, `FOREST_MIN
 - **`forest-mint-prefs`** — ordinary floating GTK 3 window (app id `forest-mint-prefs`,
   Hyprland float/center/size window rule).
 - **Backend** — pure Python modules: `config`, `hyprland`, `system`, `media`, `smarthome`,
-  `ai`, `themes`, `moss_render`; UI in `hud`, `rail`, `panels`, `prefs`, `gtk_util`, `app`.
+  `ai`, `themes`, `terminal`, `moss_render`; UI in `hud`, `rail`, `panels`, `prefs`, `gtk_util`, `app`.
 - **IPC** — `forest_mint/ipc.py`; daemon controller in `app.py` dispatches commands and replies
   over a newline-terminated Unix socket.
 
@@ -296,7 +312,8 @@ python3 -m unittest discover -s tests -v
 
 Tests cover configuration/CLI data commands, theme/CSS generation (every preset is loaded
 through `Gtk.CssProvider` to catch GTK3 CSS errors), monitor selection, Lua/legacy Hyprland
-dispatch translation, Moss rendering to a Cairo surface, IPC round-trips and an isolated-HOME
+dispatch translation, Japanese lyric/romaji conversion, kitty + Starship terminal palette
+sync, Moss rendering to a Cairo surface, IPC round-trips and an isolated-HOME
 installer/uninstaller run.
 
 ## Troubleshooting

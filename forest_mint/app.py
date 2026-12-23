@@ -25,7 +25,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from . import __version__, hyprland, media, smarthome, system  # noqa: E402
+from . import __version__, hyprland, media, smarthome, system, terminal  # noqa: E402
 from . import ai as ai_mod  # noqa: E402
 from .config import (  # noqa: E402
     CACHE_DIR,
@@ -355,6 +355,11 @@ class ForestMintApp:
                 self._css_provider.load_from_data(data, -1)
         except Exception as exc:
             print(f"[forest-mint] CSS load failed: {exc}")
+        # Keep kitty + Starship prompt colours aligned with the active theme.
+        try:
+            terminal.sync_terminal_theme(self.tokens)
+        except Exception as exc:
+            print(f"[forest-mint] terminal theme sync failed: {exc}")
 
     def _build_windows(self, initial=False):
         if self.panel is not None:

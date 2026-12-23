@@ -218,6 +218,45 @@ EOF
   fi
 fi
 
+# ---------------------------------------------------------------- terminal theme
+head1 "Syncing terminal theme (kitty + Starship)"
+KITTY_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/kitty"
+if [ -f "$KITTY_DIR/kitty.conf" ]; then
+  if grep -qF 'include forest-mint-theme.conf' "$KITTY_DIR/kitty.conf"; then
+    say "$KITTY_DIR/kitty.conf already includes forest-mint-theme.conf"
+  else
+    [ -n "$(tail -c 1 "$KITTY_DIR/kitty.conf" 2>/dev/null || true)" ] && printf '\n' >> "$KITTY_DIR/kitty.conf"
+    cat >> "$KITTY_DIR/kitty.conf" <<'EOF'
+
+# forest-mint: begin
+include forest-mint-theme.conf
+# forest-mint: end
+EOF
+    say "added forest-mint theme include to $KITTY_DIR/kitty.conf"
+  fi
+else
+  say "$KITTY_DIR/kitty.conf not found — skipping kitty include"
+fi
+if python3 - "$APP_DIR" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from forest_mint import config, terminal, themes
+cfg = config.load_config()
+tokens = themes.resolve_theme_tokens(cfg)
+res = terminal.sync_terminal_theme(tokens, reload_kitty=False)
+if res.get("kitty_changed"):
+    print("wrote", terminal.kitty_theme_path())
+if res.get("starship_changed"):
+    print("synced", terminal.starship_config_path())
+if not res.get("kitty_changed") and not res.get("starship_changed"):
+    print("terminal theme already up to date")
+PY
+then
+  :
+else
+  say "terminal theme sync skipped (optional)"
+fi
+
 # ---------------------------------------------------------------- done
 cat <<EOF
 
