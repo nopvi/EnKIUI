@@ -1,0 +1,303 @@
+# Forest Mint for Arch Linux + Hyprland
+
+A standalone Wayland port of the [Forest Mint desktop theme](https://github.com/chetanupare/ubuntu-forest-mint-theme)
+(GNOME Shell) to **Arch Linux + Hyprland** (tested on Hyprland 0.57 with a Lua config).
+
+It keeps the Forest Mint look and feature set — a full-monitor Cairo HUD rendered on a
+gtk-layer-shell background surface, a frosted vertical edge rail, the **Moss** desktop
+companion, theme presets, an AI assistant, Docker / Smart Home panels, quick controls,
+toasts, a focus timer and a preferences window — while replacing every GNOME API with
+Hyprland / Wayland-native integrations:
+
+| GNOME original | Arch + Hyprland port |
+| --- | --- |
+| GNOME Shell extension / overview / top bar | `gtk-layer-shell` surfaces + Cairo HUD (`forest-mint-hud`, `forest-mint-rail`, `forest-mint-panel`) |
+| GNOME Shell UI, panel, St widgets | GTK 3 popovers, rail and preferences window with generated CSS |
+| Mutter workspace / window APIs | `hyprctl` JSON + dispatchers (legacy and Hyprland 0.57 Lua `hl.dsp.*`) |
+| GNOME MPRIS / playerctl | `playerctl` + GDBus MPRIS |
+| PulseAudio/PipeWire GNOME volume/brightness | `wpctl` / `pactl` and `brightnessctl` |
+| GNOME network / Bluetooth menus | `nmcli`, `bluetoothctl`, popovers in the rail |
+| GNOME notifications | `swaync` (`swaync-client`) and a D-Bus eavesdrop fallback |
+| GNOME weather / calendar | Open-Meteo (urllib), local ICS calendar, GitHub contributions, RSS |
+| GNOME settings app | `forest-mint-prefs` (4-tab GTK 3 preferences window) |
+
+The port is completely independent of any other shell/bar you may be running: it does not
+modify or restart your existing bars, notifications daemons, wallpaper daemon or Hyprland
+config beyond adding one marker-guarded `require("forest-mint")` line. It can coexist with
+waybar / swaync / other layers.
+
+## Requirements
+
+Required packages (Arch):
+
+```bash
+sudo pacman -S --needed python python-gobject gtk3 gtk-layer-shell python-cairo python-pillow
+```
+
+Optional tools (features degrade gracefully when missing):
+
+| Tool | Used for |
+| --- | --- |
+| `hyprland` / `hyprctl` | compositor state, workspaces, dispatchers, lock/power |
+| `playerctl` | now playing widget and media controls |
+| `wireplumber` (`wpctl`) or `pactl` | volume / mute popover and mic toggle |
+| `networkmanager` (`nmcli`) | Wi-Fi popover |
+| `bluez-utils` (`bluetoothctl`) | Bluetooth toggle and speaker status |
+| `brightnessctl` | brightness popover |
+| `swaync` (`swaync-client`) | notification list / do-not-disturb / clear |
+| `libcanberra` | focus-timer chime |
+| `ffmpeg` | voice-note / TTS recording (AI assistant) |
+| `wofi`, `rofi` or `fuzzel` | application launcher button in the rail |
+| `inter-font` | HUD typography (falls back to the default sans font) |
+| `curl`, `docker`, `grim`/`slurp` | optional integrations / screenshots |
+
+Check your environment anytime:
+
+```bash
+forest-mint-data doctor
+```
+
+## Install
+
+```bash
+cd forest-mint-hyprland
+./install.sh
+```
+
+The installer works entirely under your home directory and never calls `sudo`:
+
+| Path | Contents |
+| --- | --- |
+| `~/.local/share/forest-mint-hyprland/` | application (`forest_mint` Python package, assets, data, config defaults) |
+| `~/.local/bin/forest-mint`, `forest-mint-prefs`, `forest-mint-data`, `forest-mint-moss`, `forest-mint-uninstall` | command wrappers |
+| `~/.config/forest-mint/` | `config.json`, `todos.json`, `notes.json`, `agenda.ics`, `memory.json` — seeded only if missing |
+| `~/.config/hypr/forest-mint.lua` | Hyprland fragment: autostart, window/layer rules, `SUPER + ALT` keybinds |
+| `~/.config/hypr/hyprland.lua` | gets `require("forest-mint")` appended between `forest-mint: begin/end` markers (backup kept) |
+
+The installer does **not** reload your running Hyprland session. After installing:
+
+```bash
+# Start right now (no reload needed):
+~/.local/bin/forest-mint --daemon &
+
+# Or, when you are ready for Hyprland to pick up the fragment (autostart, rules, keybinds):
+hyprctl reload
+```
+
+On the next login the fragment starts the daemon automatically. On systems still using a
+legacy `hyprland.conf`, the installer writes `~/.config/hypr/forest-mint.conf` and appends a
+marker-guarded `source = ~/.config/hypr/forest-mint.conf` instead.
+
+Installer flags: `--no-hypr` (skip Hyprland integration), `--skip-checks` (skip dependency
+probe), `--help`.
+
+### Uninstall
+
+```bash
+forest-mint-uninstall            # removes app, wrappers, Hyprland fragment/include; keeps config
+forest-mint-uninstall --purge    # also removes ~/.config/forest-mint and ~/.cache/forest-mint
+forest-mint-uninstall --no-hypr  # leave ~/.config/hypr untouched
+```
+
+The uninstaller stops the daemon, removes only files installed by `install.sh`, strips the
+`forest-mint: begin/end` include block and keeps the `*.bak.forest-mint` backups. Run
+`hyprctl reload` (or log out) to drop the keybinds from the running session.
+
+## Using Forest Mint
+
+### HUD layout
+
+- **Center**: large clock + date.
+- **Left column**: Weather (click to cycle extra cities / refresh), To-Do checklist (`+`, pin, clear),
+  Now Playing + seek bar + playback controls, Synced Lyrics, Focus timer.
+- **Right column**: Agenda, System meters (CPU/RAM/Disk/Network/Battery/Temp), Quick Notes,
+  GitHub contributions grid, Tech News / RSS feed.
+- **Bottom-left (above Now Playing)**: Notifications (swaync; hidden when empty) and
+  Docker / Smart Home summaries when those integrations report data.
+- **Bottom-center**: AI assistant card (FreeLLM) with a click-to-open popover.
+- **Moss**: draggable companion with moods, roaming, tricks, thought bubbles and fireflies.
+  Left click pets/wakes, double-click feeds a berry, right-click opens the Moss menu, drag to
+  move it around (it docks by default).
+
+Every HUD widget that accepts clicks is click-through elsewhere: the layer surface uses an
+input shape limited to interactive regions and Moss, so window clicks pass straight to the
+desktop.
+
+### Rail (left or right edge)
+
+Launcher, show desktop (toggles an empty special workspace), Hyprland workspace dots, running
+window icons, vertical label (click → control hub), compact date/time, AI mic, volume
+(click popover, scroll to adjust), Wi-Fi popover, Bluetooth toggle, battery, preferences, control
+hub, power menu and app drawer. Switch the edge in preferences or with
+`rail_position: "right"`; the rail reserves a 54 px exclusive zone so tiled windows never sit
+under it.
+
+### Keybinds (installed fragment)
+
+| Binding | Action |
+| --- | --- |
+| `SUPER + ALT + A` | toggle AI assistant panel |
+| `SUPER + ALT + F` | toggle focus timer |
+| `SUPER + ALT + H` | hide/show HUD widgets |
+| `SUPER + ALT + R` | open control hub panel |
+| `SUPER + ALT + P` | open preferences window |
+| `SUPER + ALT + M` | pet Moss |
+| `SUPER + ALT + comma` | open volume panel |
+
+Edit or delete the keybind block in `~/.config/hypr/forest-mint.lua` if you prefer your own.
+
+### CLI and IPC
+
+The daemon listens on a Unix socket (`$XDG_RUNTIME_DIR/forest-mint.sock`) and accepts tiny
+newline-terminated commands:
+
+```bash
+forest-mint --daemon             # run the HUD + rail daemon
+forest-mint status               # JSON status
+forest-mint panel hub            # hub | volume | brightness | wifi | power | theme | widgets
+                                 # docker | smarthome | moss | ai
+forest-mint input todo           # add-item dialog: todo | note | agenda
+forest-mint toggle-ai            # AI assistant popover
+forest-mint toggle-focus         # start/pause focus timer
+forest-mint focus reset          # reset timer; `focus mode` switches focus/break
+forest-mint toggle-widgets       # hide/show the HUD
+forest-mint toggle-moss          # hide/show Moss
+forest-mint toggle-rail          # hide/show the rail
+forest-mint moss <action>        # status, walk, run, hop, dance, flip, berry, peekaboo, nap,
+                                 # return, roam, lock, disable, enable, pet, wake
+forest-mint toast "Build done"   # HUD toast
+forest-mint reload               # re-read config.json and rebuild theme/HUD
+forest-mint prefs                # open the preferences window
+forest-mint stop                 # stop the daemon
+forest-mint --ipc <command>      # raw IPC command
+```
+
+`forest-mint-moss <action>` is a shortcut for `forest-mint moss <action>`.
+
+### Preferences window
+
+```bash
+forest-mint prefs          # or forest-mint-prefs --tab 2 (0=General, 1=Widgets, 2=Moss, 3=AI & Integrations)
+```
+
+Four tabs:
+
+1. **General** — 24-hour clock, weather city + extra cities to cycle, temperature unit, HUD
+   monitor, rail position / vertical label, glass opacity, focus timer settings, theme presets
+   (Forest Mint, Midnight Cyan, Amber Moss, Sakura Dusk, Monochrome Slate, Auto Wallpaper) and
+   custom colour overrides (hex colours + surface RGB) with reset.
+2. **Widgets** — layout presets (Full HUD, Minimal, Focus Mode) and a switch per widget.
+3. **Moss** — enable, name, species (Moss/Pebble/Bramble/Lumi/Pip), skin (Terracotta,
+   Forest Moss, Ocean Slime, Sakura Puff, Midnight Ink), size, roam, sleep timeout, thought
+   bubbles, fireflies, greeting, lock-screen visibility, play buttons.
+4. **AI & Integrations** — FreeLLM URL/key/model/voice, Home Assistant URL/token, Matter hub,
+   Bluetooth speaker MAC/name, router IP, GitHub username, RSS URL/label, todos/notes/ICS
+   paths, wallpaper chooser, refresh intervals.
+
+**Save & Apply** writes `~/.config/forest-mint/config.json`, restyles the window and sends
+`reload` to a running daemon — changes apply live. Monitor or rail-position changes rebuild the
+HUD/rail surfaces.
+
+### Configuration & data files
+
+- `~/.config/forest-mint/config.json` — user overrides merged on top of the package's
+  `config.json` defaults. A `config.json` without every key is fine.
+- `todos.json`, `notes.json`, `agenda.ics`, `memory.json` — editable data files; paths can be
+  overridden in `config.json`. The calendar widget reads any standard ICS file
+  (`calendar_ics`), and events can also be added with `forest-mint input agenda` or
+  `forest-mint-data agenda --action add --arg "14:30 Design review"`.
+- `~/.cache/forest-mint/` — API caches (weather, GitHub, RSS, wallpaper colours, notifications,
+  focus history, Moss memory).
+
+Backend CLI (same data the HUD uses):
+
+```bash
+forest-mint-data config --action get --arg theme
+forest-mint-data config --action set --arg 'city=Berlin'
+forest-mint-data todos --action add --arg "Buy oat milk"
+forest-mint-data notes --action list
+forest-mint-data agenda --action list
+forest-mint-data system
+forest-mint-data control --action status
+forest-mint-data docker --action list
+forest-mint-data smarthome --action status
+forest-mint-data wallpaper-colors
+forest-mint-data doctor
+forest-mint-data all
+```
+
+`config set` writes your user config; monitor and rail-position edits rebuild the HUD within
+about a second (and `forest-mint reload` forces it immediately).
+
+Environment overrides (handy for testing): `FOREST_MINT_CONFIG_DIR`, `FOREST_MINT_CACHE_DIR`,
+`FOREST_MINT_CONFIG_FILE`, `FOREST_MINT_HOME`.
+
+## How it works
+
+- **`forest-mint-hud`** — a `Gtk.Window` on `GtkLayerShell.Layer.BOTTOM`, namespace
+  `forest-mint-hud`, size = monitor, anchored bottom + opposite-to-rail edge so existing
+  exclusive zones (waybar, the rail) never clip or offset it. Widgets are painted with Cairo
+  into a cached scene surface; Moss is drawn on top with partial repaint; the input region is
+  restricted to clickable rects, the seek bar and Moss.
+- **`forest-mint-rail`** — a `gtk-layer-shell` TOP-layer surface with exclusive zone 54 px
+  (scaled), namespace `forest-mint-rail`.
+- **`forest-mint-panel`** — reusable popover surface (TOP layer, keyboard `ON_DEMAND` for
+  input/AI panels; ESC closes; rail/cursor/centre anchoring; blur + no-anim layer rules in the
+  Hyprland fragment).
+- **`forest-mint-prefs`** — ordinary floating GTK 3 window (app id `forest-mint-prefs`,
+  Hyprland float/center/size window rule).
+- **Backend** — pure Python modules: `config`, `hyprland`, `system`, `media`, `smarthome`,
+  `ai`, `themes`, `moss_render`; UI in `hud`, `rail`, `panels`, `prefs`, `gtk_util`, `app`.
+- **IPC** — `forest_mint/ipc.py`; daemon controller in `app.py` dispatches commands and replies
+  over a newline-terminated Unix socket.
+
+Directory layout:
+
+```
+forest-mint-hyprland/
+├── bin/                  command wrappers (forest-mint, -prefs, -data, -moss)
+├── forest_mint/          Python package (app, hud, rail, panels, prefs, backend, …)
+├── assets/               scrim overlay, wallpaper, weather SVGs
+├── data/                 demo todos.json / agenda.ics seeded on install
+├── hypr/forest-mint.lua  Hyprland fragment (Lua config, 0.57+)
+├── tests/                unit + integration tests
+├── config.json           default configuration
+├── install.sh            user-level installer
+├── uninstall.sh          removal (keep config by default, --purge to wipe)
+└── README.md
+```
+
+## Testing
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+Tests cover configuration/CLI data commands, theme/CSS generation (every preset is loaded
+through `Gtk.CssProvider` to catch GTK3 CSS errors), monitor selection, Lua/legacy Hyprland
+dispatch translation, Moss rendering to a Cairo surface, IPC round-trips and an isolated-HOME
+installer/uninstaller run.
+
+## Troubleshooting
+
+- **"daemon is not running"** — start `forest-mint --daemon &`; on a fresh login the Hyprland
+  fragment starts it automatically once `require("forest-mint")` is in `hyprland.lua`.
+- **Config changes not visible** — `forest-mint reload`; monitor/rail changes rebuild the
+  windows automatically. Check the daemon log in the terminal where it was started.
+- **HUD not where expected on multi-monitor** — set `preferred_monitor` in preferences to
+  `primary` (currently focused monitor) or a connector name such as `DP-1` / `eDP-1`.
+- **Fonts look different** — install `inter-font` for the intended typography.
+- **Keybinds conflict with existing ones** — remove or edit the bind block in
+  `~/.config/hypr/forest-mint.lua`, then `hyprctl reload`.
+- **Running alongside waybar** — the HUD is a background layer surface below normal windows;
+  waybar/swaync keep working. The rail reserves its own edge strip, so tiled windows do not
+  overlap it. If the top of the HUD collides with your bar visually, the monitor's top
+  exclusive zone (waybar) stays where it is and the HUD covers the full monitor underneath it.
+- **A layer surface needs blur** — ensure `decoration:blur` is enabled and the fragment's
+  `forest-mint-panel` layer rules are loaded; panels stay legible either way.
+
+## Credits & License
+
+- Original design and feature set: [chetanupare/ubuntu-forest-mint-theme](https://github.com/chetanupare/ubuntu-forest-mint-theme).
+- This Arch Linux + Hyprland port keeps the Forest Mint aesthetic and assets under the same
+  MIT license (see `LICENSE`).

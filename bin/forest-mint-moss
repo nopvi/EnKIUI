@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Convenience wrapper: forest-mint-moss <action>  (same as: forest-mint moss <action>)
+set -euo pipefail
+SELF="${BASH_SOURCE[0]}"
+while [ -L "$SELF" ]; do
+  DIR="$(cd -P "$(dirname "$SELF")" && pwd)"
+  SELF="$(readlink "$SELF")"
+  [[ "$SELF" != /* ]] && SELF="$DIR/$SELF"
+done
+BIN_DIR="$(cd -P "$(dirname "$SELF")" && pwd)"
+exec "$BIN_DIR/forest-mint" moss "$@"

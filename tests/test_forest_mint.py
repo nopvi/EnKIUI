@@ -1,0 +1,508 @@
+"""Forest Mint (Arch + Hyprland port) test-suite.
+
+Run from the repository root:
+
+    python3 -m unittest discover -s tests -v
+
+The tests are display-optional: everything runs headless.  GTK dependent tests
+skip gracefully when PyGObject / Gtk 3 typelibs are unavailable.
+"""
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+try:
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Pango", "1.0")
+    from gi.repository import Gtk, Pango
+    HAVE_GTK = True
+except Exception:  # pragma: no cover - depends on host packages
+    HAVE_GTK = False
+
+
+def _isolated_env(tmp: Path, extra_cfg=None):
+    """Build env + user config so CLI commands never touch the real HOME."""
+    cfg_dir = tmp / "config"
+    cache_dir = tmp / "cache"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    user_cfg = {
+        "todos_file": str(cfg_dir / "todos.json"),
+        "notes_file": str(cfg_dir / "notes.json"),
+        "calendar_ics": str(cfg_dir / "agenda.ics"),
+        "memory_file": str(cfg_dir / "memory.json"),
+    }
+    if extra_cfg:
+        user_cfg.update(extra_cfg)
+    cfg_file = cfg_dir / "config.json"
+    cfg_file.write_text(json.dumps(user_cfg), encoding="utf-8")
+    env = dict(os.environ)
+    env.update({
+        "FOREST_MINT_CONFIG_DIR": str(cfg_dir),
+        "FOREST_MINT_CACHE_DIR": str(cache_dir),
+        "FOREST_MINT_CONFIG_FILE": str(cfg_file),
+    })
+    return env, cfg_dir, cfg_file
+
+
+def _run_json(env, *args):
+    res = subprocess.run(
+        [str(ROOT / "bin" / "forest-mint-data"), *args],
+        env=env, capture_output=True, text=True, timeout=30,
+    )
+    if res.returncode != 0:
+        raise AssertionError(f"command failed ({res.returncode}): {args}\n{res.stderr}")
+    return json.loads(res.stdout)
+
+
+class ConfigAndDataCLITests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="fm-test-cli-"))
+        self.env, self.cfg_dir, self.cfg_file = _isolated_env(self.tmp)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_todos_roundtrip(self):
+        added = _run_json(self.env, "todos", "--action", "add", "--arg", "Buy oat milk")
+        self.assertIn("Buy oat milk", json.dumps(added))
+        listed = _run_json(self.env, "todos", "--action", "list")
+        self.assertIn("Buy oat milk", json.dumps(listed))
+        todos = json.loads((self.cfg_dir / "todos.json").read_text())
+        self.assertEqual(len(todos), 1)
+        todo_id = todos[0]["id"]
+        done = _run_json(self.env, "todos", "--action", "toggle", "--arg", todo_id)
+        self.assertTrue(json.loads((self.cfg_dir / "todos.json").read_text())[0]["done"])
+        self.assertIsInstance(done, (dict, list))
+        _run_json(self.env, "todos", "--action", "remove", "--arg", todo_id)
+        self.assertEqual(json.loads((self.cfg_dir / "todos.json").read_text()), [])
+
+    def test_notes_roundtrip(self):
+        _run_json(self.env, "notes", "--action", "add", "--arg", "Remember the milk")
+        listed = _run_json(self.env, "notes", "--action", "list")
+        self.assertIn("Remember the milk", json.dumps(listed))
+        notes = json.loads((self.cfg_dir / "notes.json").read_text())
+        self.assertEqual(len(notes), 1)
+        _run_json(self.env, "notes", "--action", "remove", "--arg", str(notes[0]["id"]))
+        self.assertEqual(json.loads((self.cfg_dir / "notes.json").read_text()), [])
+
+    def test_agenda_roundtrip(self):
+        _run_json(self.env, "agenda", "--action", "add", "--arg", "14:30 Design review")
+        ics = (self.cfg_dir / "agenda.ics").read_text()
+        self.assertIn("Design review", ics)
+        self.assertIn("BEGIN:VEVENT", ics)
+        listed = _run_json(self.env, "agenda", "--action", "list")
+        self.assertIn("Design review", json.dumps(listed))
+
+    def test_config_set_get_unset_and_secret_masking(self):
+        res = _run_json(self.env, "config", "--action", "set", "--arg", "city=Berlin")
+        self.assertTrue(res["ok"])
+        got = _run_json(self.env, "config", "--action", "get", "--arg", "city")
+        self.assertEqual(got["value"], "Berlin")
+        self.assertEqual(json.loads(self.cfg_file.read_text())["city"], "Berlin")
+
+        _run_json(self.env, "config", "--action", "set", "--arg", "freellm_api_key=sk-supersecret")
+        got_key = _run_json(self.env, "config", "--action", "get", "--arg", "freellm_api_key")
+        self.assertTrue(got_key["value"].startswith("sk-s"))
+        self.assertNotIn("supersecret", got_key["value"])
+
+        removed = _run_json(self.env, "config", "--action", "unset", "--arg", "city")
+        self.assertTrue(removed["ok"])
+        self.assertNotIn("city", json.loads(self.cfg_file.read_text()))
+
+    def test_system_control_wallpaper_doctor_json(self):
+        sysinfo = _run_json(self.env, "system")
+        self.assertIsInstance(sysinfo, dict)
+        self.assertIn("cpu", sysinfo)
+        ctrl = _run_json(self.env, "control", "--action", "status")
+        self.assertIsInstance(ctrl, dict)
+        wp = _run_json(self.env, "wallpaper-colors")
+        self.assertIsInstance(wp, dict)
+        doc = _run_json(self.env, "doctor")
+        self.assertTrue(doc.get("ok"))
+        self.assertIn("tools", doc)
+
+    def test_data_cli_has_no_gtk_requirement(self):
+        # data_cli must work headless (no DISPLAY / WAYLAND_DISPLAY needed).
+        env = dict(self.env)
+        env.pop("WAYLAND_DISPLAY", None)
+        env.pop("DISPLAY", None)
+        out = _run_json(env, "control", "--action", "status")
+        self.assertIsInstance(out, dict)
+
+
+class ThemeTests(unittest.TestCase):
+    def test_all_presets_resolve(self):
+        from forest_mint.themes import THEME_PRESETS, resolve_theme_tokens
+        self.assertGreaterEqual(len(THEME_PRESETS), 6)
+        for key in THEME_PRESETS:
+            toks = resolve_theme_tokens({"theme": key})
+            for field in ("accent", "accent_soft", "accent_fg", "muted", "text", "surface_rgb", "accent_rgb"):
+                self.assertTrue(toks.get(field), f"{key}: missing {field}")
+            self.assertRegex(toks["accent"], r"^#[0-9a-fA-F]{6}$")
+            self.assertRegex(toks["surface_rgb"], r"^\d+\s*,\s*\d+\s*,\s*\d+$")
+
+    def test_custom_overrides_and_auto_colors(self):
+        from forest_mint.themes import resolve_theme_tokens
+        toks = resolve_theme_tokens({
+            "theme": "forest-mint",
+            "theme_colors": {"accent": "#ff00aa", "surface_rgb": "1, 2, 3"},
+            "surface_opacity": 0.5,
+        })
+        self.assertEqual(toks["accent"].lower(), "#ff00aa")
+        self.assertEqual(toks["surface_rgb"], "1, 2, 3")
+        auto = resolve_theme_tokens({"theme": "auto"}, auto_colors={"accent": "#123456", "surface_rgb": "4, 5, 6"})
+        self.assertEqual(auto["accent"].lower(), "#123456")
+        self.assertEqual(auto["surface_rgb"], "4, 5, 6")
+        # Auto mode must ignore injected colors for non-auto themes.
+        manual = resolve_theme_tokens({"theme": "midnight-cyan"}, auto_colors={"accent": "#123456"})
+        self.assertNotEqual(manual["accent"].lower(), "#123456")
+
+    def test_invalid_custom_colors_are_ignored(self):
+        from forest_mint.themes import THEME_PRESETS, resolve_theme_tokens
+        toks = resolve_theme_tokens({
+            "theme": "forest-mint",
+            "theme_colors": {"accent": "not-a-color", "surface_rgb": "nope"},
+        })
+        self.assertEqual(toks["accent"].lower(), THEME_PRESETS["forest-mint"]["accent"].lower())
+        self.assertEqual(toks["surface_rgb"], THEME_PRESETS["forest-mint"]["surface_rgb"])
+
+    @unittest.skipUnless(HAVE_GTK, "PyGObject / GTK3 typelibs not available")
+    def test_generated_css_loads_in_gtk_provider(self):
+        # Gtk.CssProvider rejects the whole stylesheet on any invalid GTK3
+        # property (e.g. GTK4-only `width`, unsupported `letter-spacing`).
+        from forest_mint.themes import THEME_PRESETS, resolve_theme_tokens, build_gtk_css
+        for key in THEME_PRESETS:
+            toks = resolve_theme_tokens({"theme": key})
+            for ui_scale in (0.85, 1.0, 1.25):
+                css = build_gtk_css(toks, ui_scale=ui_scale)
+                provider = Gtk.CssProvider()
+                errors = []
+                provider.connect("parsing-error", lambda _p, _s, err: errors.append(err.message))
+                try:
+                    provider.load_from_data(css.encode("utf-8"))
+                except Exception as exc:  # GLib.Error on parse failure
+                    self.fail(f"CSS for {key} @ {ui_scale} failed to load: {exc}")
+                self.assertEqual(errors, [], f"{key} @ {ui_scale}: {errors}")
+                self.assertEqual(css.count("{"), css.count("}"), f"unbalanced braces for {key}")
+
+    def test_moss_config_resolution(self):
+        from forest_mint.themes import resolve_moss_config
+        default = resolve_moss_config({})
+        self.assertEqual(default["name"], "Moss")
+        self.assertEqual(default["species"], "moss")
+        self.assertEqual(default["skin_key"], "terracotta")
+        custom = resolve_moss_config({"moss": {
+            "name": "  Sprout  ", "species": "pip", "skin": "ocean-slime",
+            "scale": 9.0, "sleep_timeout_sec": 1, "show_thought_bubbles": False,
+        }})
+        self.assertEqual(custom["name"], "Sprout")
+        self.assertEqual(custom["species"], "pip")
+        self.assertEqual(custom["skin_key"], "ocean-slime")
+        self.assertEqual(custom["scale"], 1.5)          # clamped
+        self.assertGreaterEqual(custom["sleep_timeout_sec"], 10)
+        self.assertFalse(custom["show_thought_bubbles"])
+        fallback = resolve_moss_config({"moss": {"species": "dragon", "skin": "plaid", "scale": "x"}})
+        self.assertEqual(fallback["species"], "moss")
+        self.assertEqual(fallback["skin_key"], "terracotta")
+        self.assertEqual(fallback["scale"], 1.0)
+
+
+class HyprlandTests(unittest.TestCase):
+    def test_select_monitor(self):
+        from forest_mint.hyprland import select_monitor
+        mons = [
+            {"id": 0, "name": "DP-1", "focused": False},
+            {"id": 1, "name": "eDP-1", "focused": True},
+            {"id": 2, "name": "HDMI-A-1", "focused": False},
+        ]
+        self.assertEqual(select_monitor({"preferred_monitor": "primary"}, mons)["name"], "eDP-1")
+        self.assertEqual(select_monitor({"preferred_monitor": "DP-1"}, mons)["name"], "DP-1")
+        self.assertEqual(select_monitor({"preferred_monitor": "dp-1"}, mons)["name"], "DP-1")
+        self.assertEqual(select_monitor({"preferred_monitor": "hdmi"}, mons)["name"], "HDMI-A-1")
+        self.assertEqual(select_monitor({"preferred_monitor": "1"}, mons)["name"], "eDP-1")
+        self.assertEqual(select_monitor({"preferred_monitor": 2}, mons)["name"], "HDMI-A-1")
+        self.assertEqual(select_monitor({"preferred_monitor": "NOPE"}, mons)["name"], "eDP-1")
+        self.assertIsNone(select_monitor({}, []))
+        self.assertEqual(select_monitor({"preferred_monitor": 99}, mons)["name"], "DP-1")
+
+    def test_get_monitors_parsing(self):
+        from forest_mint import hyprland
+        fake = [
+            {"id": 0, "name": "eDP-1", "width": 1920, "height": 1080, "x": 0, "y": 0,
+             "scale": 1.0, "focused": True, "disabled": False, "reserved": [0, 58, 0, 0]},
+            {"id": 1, "name": "DP-1", "width": 2560, "height": 1440, "x": 1920, "y": 0,
+             "scale": 2.0, "focused": False, "disabled": True},
+            {"id": 2, "name": "HDMI-A-1", "width": 1920, "height": 1080, "x": 1920, "y": 0,
+             "scale": 1.0, "focused": False},
+        ]
+        with mock.patch.object(hyprland, "hyprctl_json", return_value=fake):
+            mons = hyprland.get_monitors()
+        self.assertEqual([m["name"] for m in mons], ["eDP-1", "HDMI-A-1"])
+        self.assertTrue(mons[0]["focused"])
+        self.assertEqual(mons[0]["reserved"], [0, 58, 0, 0])
+        self.assertEqual(mons[1]["reserved"], [0, 0, 0, 0])
+        self.assertEqual(mons[1]["x"], 1920)
+
+    def test_lua_dispatch_translation(self):
+        from forest_mint import hyprland
+        captured = []
+        with mock.patch.object(hyprland, "dispatch_mode", return_value="lua"), \
+             mock.patch.object(hyprland, "lua_dispatch", side_effect=lambda expr, timeout=1.5: captured.append(expr) or True):
+            self.assertTrue(hyprland.dispatch("workspace", "3"))
+            self.assertTrue(hyprland.dispatch("focuswindow", "address:0xabc"))
+            self.assertTrue(hyprland.dispatch("togglespecialworkspace", "forest-mint-desktop"))
+            self.assertTrue(hyprland.dispatch("exec", "kitty"))
+            self.assertFalse(hyprland.dispatch("hyprexpo:expo", "toggle"))
+            self.assertTrue(hyprland.focus_window("0xabc"))
+            self.assertTrue(hyprland.toggle_show_desktop("fm-desktop"))
+            self.assertTrue(hyprland.goto_workspace(2))
+        self.assertEqual(captured, [
+            "hl.dsp.focus({ workspace = 3 })",
+            'hl.dsp.focus({ window = "address:0xabc" })',
+            'hl.dsp.workspace.toggle_special("forest-mint-desktop")',
+            'hl.dsp.exec_cmd("kitty")',
+            'hl.dsp.focus({ window = "address:0xabc" })',
+            'hl.dsp.workspace.toggle_special("fm-desktop")',
+            "hl.dsp.focus({ workspace = 2 })",
+        ])
+
+    def test_legacy_dispatch_path(self):
+        from forest_mint import hyprland
+        with mock.patch.object(hyprland, "dispatch_mode", return_value="legacy"), \
+             mock.patch.object(hyprland, "hyprctl", return_value="ok") as hc:
+            self.assertTrue(hyprland.dispatch("workspace", "3"))
+            self.assertTrue(hyprland.focus_window("0xtest"))
+            self.assertTrue(hyprland.toggle_show_desktop("fm-desktop"))
+            self.assertTrue(hyprland.goto_workspace(4))
+        self.assertEqual(hc.call_args_list[0], mock.call("dispatch", "workspace", "3", timeout=1.5))
+        self.assertEqual(hc.call_args_list[1], mock.call("dispatch", "focuswindow", "address:0xtest", timeout=1.5))
+        self.assertEqual(hc.call_args_list[2], mock.call("dispatch", "togglespecialworkspace", "fm-desktop", timeout=1.5))
+        self.assertEqual(hc.call_args_list[3], mock.call("dispatch", "workspace", "4", timeout=1.5))
+
+    def test_dispatch_mode_probe(self):
+        from forest_mint import hyprland
+        old = hyprland._DISPATCH_MODE
+        try:
+            hyprland._DISPATCH_MODE = None
+            ok_res = subprocess.CompletedProcess(["hyprctl"], 0, stdout="ok\n", stderr="")
+            with mock.patch.object(hyprland.subprocess, "run", return_value=ok_res):
+                self.assertEqual(hyprland.dispatch_mode(), "lua")
+            hyprland._DISPATCH_MODE = None
+            bad_res = subprocess.CompletedProcess(["hyprctl"], 0, stdout="Invalid dispatcher\n", stderr="")
+            with mock.patch.object(hyprland.subprocess, "run", return_value=bad_res):
+                self.assertEqual(hyprland.dispatch_mode(), "legacy")
+        finally:
+            hyprland._DISPATCH_MODE = old
+
+
+class MossTests(unittest.TestCase):
+    def test_draw_all_species_and_skins(self):
+        import cairo
+        from forest_mint.moss_render import MossState
+        from forest_mint.themes import COMPANION_SPECIES, MOSS_SKINS, resolve_moss_config
+        for species in COMPANION_SPECIES:
+            for skin in MOSS_SKINS:
+                cfg = {"moss": {"species": species, "skin": skin, "scale": 1.0}}
+                mc = resolve_moss_config(cfg)
+                moss = MossState(area=(80, 80, 500, 320), cfg=cfg, seed=3)
+                surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 420, 320)
+                cr = cairo.Context(surf)
+                now = time.monotonic()
+                moss.update(0.016, now, cfg=cfg, playing=True, focus_running=False, pointer=None, allow_roam=True)
+                moss.draw(cr, 100, 100, 1.0, now, mc, {"playing": True, "hovered": False})
+                surf.flush()
+                data = bytes(surf.get_data())
+                self.assertTrue(any(data[i] for i in range(0, len(data), 97)),
+                                f"nothing drawn for species={species} skin={skin}")
+
+    def test_moods_and_interactions_do_not_crash(self):
+        import cairo
+        from forest_mint.moss_render import MossState
+        from forest_mint.themes import resolve_moss_config
+        cfg = {"moss": {"name": "Sprout", "species": "pebble", "skin": "forest-moss"}}
+        mc = resolve_moss_config(cfg)
+        moss = MossState(area=(60, 100, 800, 500), cfg=cfg, seed=7)
+        now = time.monotonic()
+        self.assertTrue(moss.contains(moss.x + 20, moss.y + 25, 1.0))
+        moss.feel("dance", now)
+        moss.feel("pet", now)
+        moss.think("hello", now)
+        moss.confetti(now)
+        moss.feel("berry", now)
+        moss.feel("sleep", now)
+        moss.feel("wake", now)
+        moss.feel("walk", now)
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 600, 400)
+        cr = cairo.Context(surf)
+        for step in range(20):
+            now += 0.05
+            moss.update(0.05, now, cfg=cfg, playing=False, focus_running=True, pointer=(moss.x, moss.y), allow_roam=True)
+            moss.draw(cr, 40, 40, 1.0, now, mc, {"playing": False, "hovered": True})
+        self.assertIn(moss.mood, {"calm", "walk", "run", "roam", "dance", "pet", "love", "cheer", "sleep",
+                                  "wake", "yawn", "berry", "worried", "cry", "shy", "land", "thinking",
+                                  "approach", "carry", "flip", "peekaboo", "nap"})
+        self.assertIsNotNone(moss.mood)
+
+
+class IPCTests(unittest.TestCase):
+    def test_socket_roundtrip(self):
+        from forest_mint import ipc
+        tmp = Path(tempfile.mkdtemp(prefix="fm-test-ipc-"))
+        old_runtime = os.environ.get("XDG_RUNTIME_DIR")
+        os.environ["XDG_RUNTIME_DIR"] = str(tmp)
+        sock_path = ipc.socket_path()
+        self.assertEqual(sock_path, tmp / "forest-mint.sock")
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(str(sock_path))
+        server.listen(4)
+        server.settimeout(5)
+        stop = threading.Event()
+
+        def serve():
+            while not stop.is_set():
+                try:
+                    conn, _ = server.accept()
+                except Exception:
+                    break
+                with conn:
+                    data = b""
+                    while not data.endswith(b"\n"):
+                        chunk = conn.recv(1024)
+                        if not chunk:
+                            break
+                        data += chunk
+                    cmd = data.decode().strip()
+                    reply = "pong" if cmd == "ping" else f"echo:{cmd}"
+                    conn.sendall((reply + "\n").encode())
+
+        th = threading.Thread(target=serve, daemon=True)
+        th.start()
+        try:
+            self.assertTrue(ipc.daemon_running(timeout=1.0))
+            self.assertEqual(ipc.send_command("status"), (True, "echo:status"))
+            self.assertEqual(ipc.send_command("line1\nline2"), (True, "echo:line1 line2"))
+
+            # Stop the fake server and remove its socket, then verify the client
+            # reports not-running.  Still using the temp runtime dir so a real
+            # daemon on /run/user/... cannot answer the ping.
+            stop.set()
+            server.close()
+            sock_path.unlink()
+            self.assertFalse(ipc.daemon_running(timeout=0.3))
+        finally:
+            stop.set()
+            try:
+                server.close()
+            except Exception:
+                pass
+            try:
+                sock_path.unlink()
+            except Exception:
+                pass
+            if old_runtime is None:
+                os.environ.pop("XDG_RUNTIME_DIR", None)
+            else:
+                os.environ["XDG_RUNTIME_DIR"] = old_runtime
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+class PrefsTests(unittest.TestCase):
+    @unittest.skipUnless(HAVE_GTK, "GTK/Pango typelibs not available")
+    def test_theme_label_markup_is_valid(self):
+        from forest_mint.prefs import _theme_label
+        from forest_mint.themes import THEME_PRESETS
+        for key in THEME_PRESETS:
+            for selected in (False, True):
+                markup = _theme_label(key, selected)
+                ok, _attrs, text, _accel = Pango.parse_markup(markup, -1, "\x00")
+                self.assertTrue(ok, f"invalid markup for {key}: {markup}")
+                self.assertIn(THEME_PRESETS[key]["label"], text)
+
+
+class InstallerTests(unittest.TestCase):
+    def setUp(self):
+        self.fake_home = Path(tempfile.mkdtemp(prefix="fm-test-home-"))
+        hypr = self.fake_home / ".config" / "hypr"
+        hypr.mkdir(parents=True)
+        (hypr / "hyprland.lua").write_text(
+            'hl.config({ general = { gaps_in = 2 } })\nrequire("autostart")\n', encoding="utf-8")
+        self.cfg_dir = self.fake_home / ".config" / "forest-mint"
+        self.cfg_dir.mkdir(parents=True)
+        self.cfg_dir.joinpath("config.json").write_text('{"theme": "amber-moss", "city": "Oslo"}', encoding="utf-8")
+        self.env = dict(os.environ)
+        self.env["HOME"] = str(self.fake_home)
+        # Isolate the IPC socket so wrappers/uninstaller in the fake HOME can
+        # never stop a real running Forest Mint daemon.
+        run_dir = self.fake_home / "run"
+        run_dir.mkdir()
+        self.env["XDG_RUNTIME_DIR"] = str(run_dir)
+        self.env.pop("FOREST_MINT_HOME", None)
+        self.env.pop("FOREST_MINT_CONFIG_DIR", None)
+
+    def tearDown(self):
+        shutil.rmtree(self.fake_home, ignore_errors=True)
+
+    def test_install_idempotent_and_uninstall(self):
+        res = subprocess.run([str(ROOT / "install.sh"), "--skip-checks"], env=self.env,
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+        app_dir = self.fake_home / ".local" / "share" / "forest-mint-hyprland"
+        bin_dir = self.fake_home / ".local" / "bin"
+        self.assertTrue((app_dir / "forest_mint" / "app.py").is_file())
+        for name in ("forest-mint", "forest-mint-prefs", "forest-mint-data", "forest-mint-moss",
+                     "forest-mint-uninstall"):
+            self.assertTrue(os.access(bin_dir / name, os.X_OK), name)
+        # Existing user config is preserved, missing data files are seeded.
+        self.assertEqual(json.loads((self.cfg_dir / "config.json").read_text())["theme"], "amber-moss")
+        for f in ("todos.json", "notes.json", "agenda.ics", "memory.json"):
+            self.assertTrue((self.cfg_dir / f).is_file(), f)
+        hypr_lua = self.fake_home / ".config" / "hypr" / "hyprland.lua"
+        text = hypr_lua.read_text()
+        self.assertEqual(text.count('require("forest-mint")'), 1)
+        self.assertIn("forest-mint: begin", text)
+        self.assertTrue((self.fake_home / ".config" / "hypr" / "hyprland.lua.bak.forest-mint").is_file())
+        self.assertIn("hl.on(\"hyprland.start\"", (self.fake_home / ".config" / "hypr" / "forest-mint.lua").read_text())
+
+        # Wrappers work from the installed location.
+        ver = subprocess.run([str(bin_dir / "forest-mint"), "--version"], env=self.env,
+                             capture_output=True, text=True, timeout=20)
+        self.assertEqual(ver.returncode, 0, ver.stderr)
+        self.assertIn("forest-mint 1.0.0", ver.stdout)
+
+        # Second install is idempotent (no duplicate include, no config clobber).
+        res2 = subprocess.run([str(ROOT / "install.sh"), "--skip-checks"], env=self.env,
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(res2.returncode, 0, res2.stderr + res2.stdout)
+        self.assertEqual(hypr_lua.read_text().count('require("forest-mint")'), 1)
+        self.assertEqual(json.loads((self.cfg_dir / "config.json").read_text())["theme"], "amber-moss")
+
+        # Uninstall --purge removes everything and strips the include block.
+        res3 = subprocess.run([str(bin_dir / "forest-mint-uninstall"), "--purge"], env=self.env,
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(res3.returncode, 0, res3.stderr + res3.stdout)
+        self.assertFalse(app_dir.exists())
+        self.assertFalse((bin_dir / "forest-mint").exists())
+        self.assertFalse(self.cfg_dir.exists())
+        self.assertNotIn("forest-mint", hypr_lua.read_text())
+        self.assertIn('require("autostart")', hypr_lua.read_text())
+        self.assertFalse((self.fake_home / ".config" / "hypr" / "forest-mint.lua").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
