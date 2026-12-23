@@ -1,13 +1,17 @@
-# Forest Mint for Arch Linux + Hyprland
+# EnKIUI — Forest Mint for Arch Linux + Hyprland
+
+**Showcase website:** [https://nopvi.github.io/EnKIUI/](https://nopvi.github.io/EnKIUI/)
 
 A standalone Wayland port of the [Forest Mint desktop theme](https://github.com/chetanupare/ubuntu-forest-mint-theme)
 (GNOME Shell) to **Arch Linux + Hyprland** (tested on Hyprland 0.57 with a Lua config).
 
 It keeps the Forest Mint look and feature set — a full-monitor Cairo HUD rendered on a
-gtk-layer-shell background surface, a frosted vertical edge rail, the **Moss** desktop
-companion, theme presets, an AI assistant, Docker / Smart Home panels, quick controls,
-toasts, a focus timer and a preferences window — while replacing every GNOME API with
-Hyprland / Wayland-native integrations:
+gtk-layer-shell background surface, a frosted vertical edge rail, the **Bulbasaur** green
+Pokémon desktop companion, theme presets, an AI assistant, Docker / Smart Home panels,
+quick controls, toasts, a focus timer and a preferences window — while replacing every
+GNOME API with Hyprland / Wayland-native integrations:
+
+![EnKIUI desktop HUD on Arch Linux + Hyprland](docs/screenshots/desktop-hud.png)
 
 | GNOME original | Arch + Hyprland port |
 | --- | --- |
@@ -25,6 +29,24 @@ The port is completely independent of any other shell/bar you may be running: it
 modify or restart your existing bars, notifications daemons, wallpaper daemon or Hyprland
 config beyond adding one marker-guarded `require("forest-mint")` line. It can coexist with
 waybar / swaync / other layers.
+
+## Showcase & screenshots
+
+The static showcase website in [`docs/index.html`](docs/index.html) is published with GitHub
+Pages at **<https://nopvi.github.io/EnKIUI/>**. It includes the feature tour, screenshot
+lightbox gallery, commit-by-commit build log and install guide.
+
+| Desktop HUD | Control hub |
+| --- | --- |
+| [![EnKIUI desktop HUD](docs/screenshots/desktop-hud.png)](docs/screenshots/desktop-hud.png) | [![EnKIUI control hub](docs/screenshots/control-hub.png)](docs/screenshots/control-hub.png) |
+| **Preferences window** | **kitty + Starship theme sync** |
+| [![Forest Mint preferences](docs/screenshots/preferences.png)](docs/screenshots/preferences.png) | [![kitty and Starship synced with Forest Mint](docs/screenshots/terminal-sync.png)](docs/screenshots/terminal-sync.png) |
+
+| Bulbasaur companion | Japanese lyrics + romaji | GitHub contributions | Rail workspaces 1–6 |
+| --- | --- | --- | --- |
+| [![Bulbasaur green Pokémon pet](docs/screenshots/pet-bulbasaur.png)](docs/screenshots/pet-bulbasaur.png) | [![Japanese synced lyrics with romaji line](docs/screenshots/hud-lyrics.png)](docs/screenshots/hud-lyrics.png) | [![GitHub contributions widget](docs/screenshots/hud-github.png)](docs/screenshots/hud-github.png) | [![Rail workspace buttons and running apps](docs/screenshots/rail-workspaces.png)](docs/screenshots/rail-workspaces.png) |
+
+Every feature commit in the history ships its own screenshot under `docs/screenshots/`.
 
 ## Requirements
 
@@ -125,9 +147,10 @@ The uninstaller stops the daemon, removes only files installed by `install.sh`, 
 - **Bottom-left (above Now Playing)**: Notifications (swaync; hidden when empty) and
   Docker / Smart Home summaries when those integrations report data.
 - **Bottom-center**: AI assistant card (FreeLLM) with a click-to-open popover.
-- **Moss**: draggable companion with moods, roaming, tricks, thought bubbles and fireflies.
-  Left click pets/wakes, double-click feeds a berry, right-click opens the Moss menu, drag to
-  move it around (it docks by default).
+- **Pet (Bulbasaur)**: draggable green Pokémon companion with a leaf bulb, red eyes, pointed
+  ears and fangs, plus moods, roaming, tricks, thought bubbles and fireflies. Left click
+  pets/wakes, double-click feeds a berry, right-click opens the pet menu, drag to move it
+  around (it docks by default). Other species remain available in preferences.
 - **Side rail**: launcher, show desktop, numbered workspace buttons **1–6** above the
   running-window app icons, rotated label, date/time, quick controls (mic, volume, Wi-Fi,
   Bluetooth, battery), preferences, hub, power and app drawer. Clicking a number switches
@@ -155,7 +178,7 @@ under it.
 | `SUPER + ALT + H` | hide/show HUD widgets |
 | `SUPER + ALT + R` | open control hub panel |
 | `SUPER + ALT + P` | open preferences window |
-| `SUPER + ALT + M` | pet Moss |
+| `SUPER + ALT + M` | pet the desktop companion |
 | `SUPER + ALT + comma` | open volume panel |
 
 Edit or delete the keybind block in `~/.config/hypr/forest-mint.lua` if you prefer your own.
@@ -296,6 +319,8 @@ forest-mint-hyprland/
 ├── forest_mint/          Python package (app, hud, rail, panels, prefs, backend, …)
 ├── assets/               scrim overlay, wallpaper, weather SVGs
 ├── data/                 demo todos.json / agenda.ics seeded on install
+├── docs/                 English showcase website (index.html, styles.css, site.js)
+│   └── screenshots/      live captures attached to each feature commit
 ├── hypr/forest-mint.lua  Hyprland fragment (Lua config, 0.57+)
 ├── tests/                unit + integration tests
 ├── config.json           default configuration
