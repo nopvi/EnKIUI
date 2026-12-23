@@ -44,7 +44,7 @@ CONFIG_DOCS = {
     "notes_file": ("Path to the quick-notes file (Moss 'remember this' notes)", "JSON"),
     "memory_file": ("Path to the assistant's long-term memory file", "JSON"),
     "wallpaper_path": ("Optional explicit wallpaper image for the 'auto' theme", "default: detected from awww/swww/hyprpaper"),
-    "github_username": ("GitHub user for the contributions widget", "e.g. chetanupare"),
+    "github_username": ("GitHub user for the contributions widget", "your GitHub username, e.g. nopvi"),
     "freellm_url": ("FreeLLM AI API base URL", "default http://127.0.0.1:3001"),
     "freellm_api_key": ("FreeLLM API key", "stored in plaintext, keep screenshots clean"),
     "freellm_model": ("FreeLLM model name", "e.g. auto"),
