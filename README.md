@@ -118,6 +118,10 @@ The uninstaller stops the daemon, removes only files installed by `install.sh`, 
 - **Moss**: draggable companion with moods, roaming, tricks, thought bubbles and fireflies.
   Left click pets/wakes, double-click feeds a berry, right-click opens the Moss menu, drag to
   move it around (it docks by default).
+- **Side rail**: launcher, show desktop, numbered workspace buttons **1–6** above the
+  running-window app icons, rotated label, date/time, quick controls (mic, volume, Wi-Fi,
+  Bluetooth, battery), preferences, hub, power and app drawer. Clicking a number switches
+  workspace; clicking an app icon focuses that window.
 
 Every HUD widget that accepts clicks is click-through elsewhere: the layer surface uses an
 input shape limited to interactive regions and Moss, so window clicks pass straight to the

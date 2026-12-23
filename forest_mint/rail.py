@@ -19,7 +19,7 @@ gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango, PangoCairo  # noqa: E402
 
 from . import hyprland  # noqa: E402
-from .gtk_util import add_class, icon_image, make_button, set_icon  # noqa: E402
+from .gtk_util import add_class, icon_image, make_button, remove_class, set_icon  # noqa: E402
 
 MONTHS_SHORT = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN",
                 "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
@@ -135,12 +135,23 @@ class RailWindow(Gtk.Window):
         self.show_desktop_btn.set_halign(Gtk.Align.CENTER)
         inner.pack_start(self.show_desktop_btn, False, False, 0)
 
-        # Workspaces
-        self.ws_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        # Workspaces: fixed numbered buttons 1..6 (click to switch)
+        self.ws_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         self.ws_box.set_halign(Gtk.Align.CENTER)
         inner.pack_start(self.ws_box, False, False, 0)
         self._ws_buttons = []
         self._ws_ids = []
+        for i in range(1, 7):
+            b = Gtk.Button(label=str(i))
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            b.set_can_focus(False)
+            add_class(b, "fm-ws-btn")
+            b.set_tooltip_text(f"Switch to workspace {i}")
+            b.connect("clicked", lambda _b, ws=i: self.app.goto_workspace(ws))
+            b.set_halign(Gtk.Align.CENTER)
+            self.ws_box.pack_start(b, False, False, 0)
+            self._ws_buttons.append(b)
+            b.show_all()
 
         # Running window switcher
         self.apps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -389,29 +400,22 @@ class RailWindow(Gtk.Window):
         if not isinstance(state, dict):
             return
         workspaces = state.get("workspaces") or []
-        active_ws = state.get("active_workspace")
-        max_id = 5
+        active_ws = int(state.get("active_workspace") or 1)
+        counts = {}
         for w in workspaces:
             try:
-                max_id = max(max_id, int(w.get("id") or 0))
+                counts[int(w.get("id") or 0)] = int(w.get("windows") or 0)
             except Exception:
                 pass
-        max_id = min(max_id, 7 if self.compact else 10)
-        ws_key = (max_id, int(active_ws or 1))
+        ws_key = (active_ws, tuple(sorted(counts.items())))
         if getattr(self, "_ws_key", None) != ws_key:
             self._ws_key = ws_key
-            for child in list(self.ws_box.get_children()):
-                child.destroy()
-            for i in range(1, max_id + 1):
-                b = Gtk.Button()
-                b.set_relief(Gtk.ReliefStyle.NONE)
-                b.set_can_focus(False)
-                add_class(b, "fm-ws-dot-active" if i == int(active_ws or 1) else "fm-ws-dot")
-                b.set_tooltip_text(f"Workspace {i}")
-                b.connect("clicked", lambda _b, ws=i: self.app.goto_workspace(ws))
-                b.set_halign(Gtk.Align.CENTER)
-                self.ws_box.pack_start(b, False, False, 0)
-                b.show()
+            for i, b in enumerate(self._ws_buttons, start=1):
+                remove_class(b, "fm-ws-btn", "fm-ws-btn-active")
+                add_class(b, "fm-ws-btn-active" if i == active_ws else "fm-ws-btn")
+                n = counts.get(i, 0)
+                suffix = f" · {n} window" + ("" if n == 1 else "s") if n else ""
+                b.set_tooltip_text(f"Switch to workspace {i}{suffix}")
 
         clients = [c for c in (state.get("clients") or [])
                    if c.get("mapped", True) and not c.get("hidden")]

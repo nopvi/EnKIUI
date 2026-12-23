@@ -463,22 +463,37 @@ window.fm-transparent, window.fm-transparent:backdrop {{
     border-color: rgba(248, 113, 113, 0.35);
     color: #fecaca;
 }}
-.fm-ws-dot {{
-    min-width: {px(7)};
-    min-height: {px(7)};
-    border-radius: 99px;
-    background-color: rgba(230, 244, 234, 0.28);
-    border: none;
+.fm-rail .fm-ws-btn {{
+    min-width: {px(26)};
+    min-height: {px(22)};
+    border-radius: {px(7)};
+    background-color: {_rgba(acc, 0.08)};
+    border: 1px solid {_rgba(acc, 0.22)};
     padding: 0;
+    color: {_rgba(t['text'], 0.72)};
+    font-size: {fs(11)};
+    font-weight: 700;
 }}
-.fm-ws-dot:hover {{ background-color: {_rgba(acc, 0.55)}; }}
-.fm-ws-dot-active {{
-    min-width: {px(9)};
-    min-height: {px(9)};
-    border-radius: 99px;
+.fm-rail .fm-ws-btn:hover {{
+    background-color: {_rgba(acc, 0.24)};
+    border-color: {_rgba(acc, 0.48)};
+    color: {t['accent_soft']};
+}}
+.fm-rail .fm-ws-btn-active {{
+    min-width: {px(26)};
+    min-height: {px(22)};
+    border-radius: {px(7)};
     background-color: {t['accent']};
-    border: none;
+    border: 1px solid {t['accent']};
     padding: 0;
+    color: {t['accent_fg']};
+    font-size: {fs(11)};
+    font-weight: 700;
+}}
+.fm-rail .fm-ws-btn-active:hover {{
+    background-color: {t['accent_soft']};
+    border-color: {t['accent_soft']};
+    color: {t['accent_fg']};
 }}
 .fm-rail-app-btn {{
     min-width: {px(32)};
