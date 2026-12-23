@@ -32,6 +32,10 @@
   "break_min": 5,
   "focus_auto_break": false,
   "focus_sound": true,
+  "recorder_audio": "system",
+  "record_dir": "",
+  "record_fps": 60,
+  "record_quality": "very_high",
   "moss": {
     "name": "Bulbasaur",
     "species": "bulbasaur",

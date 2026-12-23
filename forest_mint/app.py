@@ -40,6 +40,12 @@ from .config import (  # noqa: E402
 from .hud import HudWindow, fmt_time  # noqa: E402
 from .ipc import socket_path  # noqa: E402
 from .moss_render import MossState  # noqa: E402
+from .recorder import (  # noqa: E402
+    RecorderController,
+    clamp_fps,
+    normalize_mode,
+    normalize_quality,
+)
 from .panels import (  # noqa: E402
     PANEL_CLASSES,
     AiPanel,
@@ -115,6 +121,7 @@ class ForestMintApp:
             "notifications": [],
             "control": {},
             "hyprland": {},
+            "recorder": {},
         }
         self._mpris_at = time.monotonic()
         self._was_playing = False
@@ -178,6 +185,18 @@ class ForestMintApp:
                     "time": str(n.get("time") or ""),
                 })
             self.data["notifications"] = clean
+
+        # Screen recorder (control hub -> Screen Record)
+        self.recorder = RecorderController(
+            on_change=self._on_recorder_change,
+            on_notify=self._notify_recorder,
+            dispatch=GLib.idle_add,
+            record_dir=self._record_dir_from_cfg(self.cfg),
+            audio_mode=normalize_mode(self.cfg.get("recorder_audio")) or "system",
+            fps=clamp_fps(self.cfg.get("record_fps", 60)),
+            quality=normalize_quality(self.cfg.get("record_quality", "very_high")),
+        )
+        self.data["recorder"] = self.recorder.status()
 
         # Control / caching
         self.control = {}
@@ -396,6 +415,8 @@ class ForestMintApp:
             self.rail.update_system(self.data["system"])
         if self.data.get("hyprland"):
             self.rail.update_hyprland(self.data["hyprland"])
+        if self.recorder is not None:
+            self.rail.update_recorder(self.recorder.status())
         self.rail.show_all()
         if self._rail_hidden:
             self.rail.hide()
@@ -512,6 +533,8 @@ class ForestMintApp:
             self._refresh_auto_colors_if_needed()
         if changed & {"moss"} or changed & {"moss_enabled"}:
             self._moss_last_save = time.monotonic()
+        if changed & {"recorder_audio", "record_dir", "record_fps", "record_quality"}:
+            self._configure_recorder()
 
     def _refresh_auto_colors_if_needed(self):
         if self.cfg.get("theme") != "auto":
@@ -552,6 +575,8 @@ class ForestMintApp:
             self.rail.refresh_theme()
         if not self.focus.get("running"):
             self.focus_reset(persist=True, silent=True)
+        if set(updates) & {"recorder_audio", "record_dir", "record_fps", "record_quality"}:
+            self._configure_recorder()
         if toast:
             self.show_toast(toast)
         return True
@@ -913,6 +938,128 @@ class ForestMintApp:
                 self.refresh_control()
             return True
         return False
+
+    # =====================================================================
+    # Screen recorder (control hub -> Screen Record)
+    # =====================================================================
+    def _record_dir_from_cfg(self, cfg):
+        env_dir = os.environ.get("FOREST_MINT_RECORD_DIR")
+        if env_dir:
+            return os.path.expanduser(env_dir)
+        raw = str((cfg or {}).get("record_dir") or "").strip()
+        if raw:
+            return os.path.expanduser(raw)
+        return os.path.expanduser("~/Videos/Recordings")
+
+    def _configure_recorder(self):
+        if self.recorder is None:
+            return
+        cfg = self.cfg or {}
+        self.recorder.configure(
+            record_dir=self._record_dir_from_cfg(cfg),
+            audio_mode=normalize_mode(cfg.get("recorder_audio")) or "system",
+            fps=clamp_fps(cfg.get("record_fps", 60)),
+            quality=normalize_quality(cfg.get("record_quality", "very_high")),
+        )
+
+    def _on_recorder_change(self):
+        if self._quitting:
+            return
+        self._sync_recorder_ui()
+
+    def _sync_recorder_ui(self):
+        try:
+            status = self.recorder.status()
+        except Exception:
+            return
+        self.data["recorder"] = status
+        if self.rail is not None:
+            try:
+                self.rail.update_recorder(status)
+            except Exception:
+                pass
+        p = self.panel
+        if p is not None and hasattr(p, "on_recorder"):
+            try:
+                p.on_recorder(status)
+            except Exception:
+                pass
+
+    def _recorder_tick(self):
+        if self._quitting:
+            return False
+        if self.recorder.active:
+            self.recorder.check_alive()
+            self._sync_recorder_ui()
+        return True
+
+    def _notify_recorder(self, title, body):
+        if self._quitting:
+            return
+        title = str(title or "Screen recorder")
+        body = str(body or "")
+        if title == "Screen recorder":
+            self.show_toast(body or title)
+        elif title == "Recording started":
+            info = str(self.recorder.status().get("audio_label") or "")
+            self.show_toast(f"Recording started · {info}" if info else title)
+        elif title == "Recorder stopped unexpectedly":
+            self.show_toast(f"{title} · saved" if body.startswith("Saved:") else title)
+        else:
+            self.show_toast(title)
+        try:
+            if shutil.which("notify-send"):
+                subprocess.Popen(
+                    ["notify-send", "-a", "EnKIUI", "-i", "media-record-symbolic", title, body],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+        except Exception:
+            pass
+
+    def recorder_start(self, mode=None):
+        if self.recorder.active or self.recorder.busy:
+            self.show_toast("Recording already in progress")
+            return False
+        if mode is not None:
+            norm = normalize_mode(mode)
+            if not norm:
+                self.show_toast(f"Unknown audio mode: {mode}")
+                return False
+        else:
+            norm = normalize_mode(self.cfg.get("recorder_audio")) or self.recorder.audio_mode
+        if norm != self.recorder.audio_mode:
+            if not self.recorder.set_audio_mode(norm):
+                self.show_toast("Recorder is busy")
+                return False
+        if normalize_mode(self.cfg.get("recorder_audio")) != norm:
+            self._save_cfg_update({"recorder_audio": norm})
+        ok = self.recorder.start(norm)
+        if not ok:
+            self.show_toast(self.recorder.error or "Could not start screen recording")
+        return bool(ok)
+
+    def recorder_stop(self):
+        if not self.recorder.stop():
+            if self.recorder.active:
+                self.show_toast("Recorder is busy")
+            else:
+                self.show_toast("No recording in progress")
+            return False
+        return True
+
+    def recorder_toggle_pause(self):
+        if not self.recorder.toggle_pause():
+            if self.recorder.active:
+                self.show_toast("Recorder is busy")
+            else:
+                self.show_toast("No active recording to pause")
+            return False
+        return True
+
+    def recorder_toggle(self):
+        if self.recorder.active:
+            return self.recorder_stop()
+        return self.recorder_start(None)
 
     # =====================================================================
     # Focus timer
@@ -1986,6 +2133,7 @@ class ForestMintApp:
 
         self._add_timer(clock_sec, self._clock_tick)
         self._add_timer(1, self._focus_tick)
+        self._add_timer(1, self._recorder_tick)
 
         def live_loop():
             if self._quitting:
@@ -2144,6 +2292,7 @@ class ForestMintApp:
                 "theme": self.cfg.get("theme"),
                 "focus": dict(self.focus),
                 "moss_docked": self.moss_docked,
+                "recorder": self.recorder.status(),
             }, ensure_ascii=False)
         if cmd in ("toggle-ai", "open-ai", "ai"):
             self.open_ai()
@@ -2209,6 +2358,44 @@ class ForestMintApp:
                 return "ok"
             ok = self.moss_action(action)
             return "ok" if ok else "unsupported moss action"
+        if cmd == "record" or cmd.startswith("record:"):
+            sub = cmd.split(":", 1)[1].strip().lower() if ":" in cmd else "panel"
+            if sub in ("", "panel", "open"):
+                self.open_panel("recorder")
+                return "ok"
+            if sub == "stop":
+                if self.recorder_stop():
+                    return "ok"
+                return self.recorder.error or "not recording"
+            if sub in ("pause", "resume"):
+                want = sub == "pause"
+                if self.recorder.busy:
+                    return "recorder is busy"
+                if not self.recorder.set_paused(want):
+                    self.show_toast("No active recording to pause" if want else "Recording is not paused")
+                    return "not available"
+                return "ok"
+            if sub in ("toggle-pause",):
+                return "ok" if self.recorder_toggle_pause() else "not available"
+            if sub == "status":
+                return json.dumps(self.recorder.status(), ensure_ascii=False)
+            if sub == "toggle":
+                if self.recorder_toggle():
+                    return "ok"
+                return self.recorder.error or "not available"
+            mode = sub
+            if mode.startswith("start"):
+                mode = mode.split(":", 1)[1].strip() if ":" in mode else ""
+            if mode:
+                norm = normalize_mode(mode)
+                if not norm:
+                    return f"unknown audio mode: {mode} (use mute, system or both)"
+                mode = norm
+            else:
+                mode = None
+            if self.recorder_start(mode):
+                return "ok"
+            return self.recorder.error or "could not start recording"
         if cmd in ("quit", "stop", "exit"):
             GLib.idle_add(self._quit_from_ipc)
             return "stopping"
@@ -2264,6 +2451,10 @@ class ForestMintApp:
                 setattr(self, attr, None)
         self._stop_notif_monitor()
         try:
+            self.recorder.shutdown()
+        except Exception:
+            pass
+        try:
             self.close_panel()
         except Exception:
             pass
@@ -2312,6 +2503,10 @@ COMMAND_ALIASES = {
     "preferences": "open-prefs",
     "open-prefs": "open-prefs",
     "close-panel": "close-panel",
+    "record-panel": "record:panel",
+    "record-stop": "record:stop",
+    "record-pause": "record:pause",
+    "record-status": "record:status",
     "status": "status",
     "stop": "quit",
     "quit": "quit",
@@ -2343,8 +2538,29 @@ def _resolve_cli_command(args):
         return COMMAND_ALIASES[low]
     if low in ("panel", "open-panel"):
         if not args.rest:
-            raise SystemExit("usage: forest-mint panel <hub|volume|brightness|wifi|power|theme|widgets|docker|smarthome|moss|ai>")
+            raise SystemExit("usage: forest-mint panel <hub|recorder|volume|brightness|wifi|power|theme|widgets|docker|smarthome|moss|ai>")
         return f"open-panel:{args.rest[0]}"
+    if low in ("record", "rec", "screen-record"):
+        parts = list(args.rest)
+        if not parts:
+            return "record:panel"
+        first = parts[0].lower()
+        if first in ("panel", "open"):
+            return "record:panel"
+        if first in ("stop", "pause", "resume", "status", "toggle"):
+            return f"record:{first}"
+        if first in ("start", "begin"):
+            rest = " ".join(parts[1:]).strip()
+            if not rest:
+                return "record:start"
+            norm = normalize_mode(rest)
+            if not norm:
+                raise SystemExit("usage: forest-mint record [start|stop|pause|resume|status|toggle|mute|system|both]")
+            return f"record:start:{norm}"
+        norm = normalize_mode(" ".join(parts))
+        if norm:
+            return f"record:{norm}"
+        raise SystemExit("usage: forest-mint record [panel|start|stop|pause|resume|status|toggle|mute|system|both]")
     if low == "input":
         return f"input:{args.rest[0] if args.rest else 'todo'}"
     if low in ("moss", "moss-action"):
@@ -2371,8 +2587,10 @@ def _print_commands():
         "  forest-mint toggle-widgets     hide/show the desktop HUD widgets\n"
         "  forest-mint toggle-moss        hide/show the Moss companion\n"
         "  forest-mint toggle-rail        hide/show the side rail\n"
-        "  forest-mint panel <name>       open a panel: hub, volume, brightness, wifi, power,\n"
-        "                                 theme, widgets, docker, smarthome, moss, ai\n"
+        "  forest-mint panel <name>       open a panel: hub, recorder, volume, brightness, wifi,\n"
+        "                                 power, theme, widgets, docker, smarthome, moss, ai\n"
+        "  forest-mint record [audio]     screen record with audio: mute | system | both, or\n"
+        "                                 stop | pause | resume | status | toggle | panel\n"
         "  forest-mint input <kind>       open the add-item input: todo, note, agenda\n"
         "  forest-mint moss <action>      status, walk, run, hop, dance, flip, berry, peekaboo,\n"
         "                                 nap, return, roam, lock, disable, enable, pet, wake\n"
@@ -2428,7 +2646,7 @@ def main(argv=None):
             print(reply)
         elif cli_cmd.startswith("moss:status"):
             print(reply)
-        elif args.ipc or cli_cmd in ("toast:".rstrip(":"),) or cli_cmd.startswith(("toast:", "open-prefs", "reload", "toggle-", "open-panel:", "panel:", "moss:", "focus:")):
+        elif args.ipc or cli_cmd in ("toast:".rstrip(":"),) or cli_cmd.startswith(("toast:", "open-prefs", "reload", "toggle-", "open-panel:", "panel:", "moss:", "focus:", "record:")):
             if reply and reply not in ("ok",):
                 print(reply)
         elif reply and reply != "ok":

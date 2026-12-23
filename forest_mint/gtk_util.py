@@ -35,6 +35,7 @@ ICON_FALLBACKS = {
     "copy": ["edit-copy-symbolic", "edit-copy"],
     "refresh": ["view-refresh-symbolic", "view-refresh"],
     "brightness": ["display-brightness-symbolic", "display-brightness"],
+    "record": ["media-record-symbolic", "media-record"],
     "play": ["media-playback-start-symbolic", "media-playback-start"],
     "pause": ["media-playback-pause-symbolic", "media-playback-pause"],
     "stop": ["media-playback-stop-symbolic", "media-playback-stop"],

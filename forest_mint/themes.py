@@ -311,6 +311,25 @@ window.fm-transparent, window.fm-transparent:backdrop {{
     border-color: rgba(248, 113, 113, 0.35);
     color: #fecaca;
 }}
+.fm-rec-option {{ padding: {px(8)} {px(10)}; }}
+.fm-rec-title {{ font-size: {fs(12.5)}; font-weight: 600; }}
+.fm-rec-detail {{ color: {t['muted']}; font-size: {fs(10.5)}; font-weight: 400; }}
+.fm-rec-option:hover .fm-rec-detail {{ color: {_rgba(t['text'], 0.86)}; }}
+.fm-rec-badge {{
+    color: #fecaca;
+    background-color: rgba(248, 113, 113, 0.18);
+    border: 1px solid rgba(248, 113, 113, 0.38);
+    border-radius: 99px;
+    padding: {px(2)} {px(7)};
+    font-size: {fs(9.5)};
+    font-weight: 700;
+}}
+.fm-rec-elapsed {{
+    color: {t['text']};
+    font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+    font-size: {fs(20)};
+    font-weight: 700;
+}}
 .fm-icon-btn {{
     background-color: transparent;
     background-image: none;
@@ -446,6 +465,16 @@ window.fm-transparent, window.fm-transparent:backdrop {{
     background-color: {_rgba(acc, 0.20)};
     border-color: {_rgba(acc, 0.38)};
     color: {t['accent']};
+}}
+.fm-rail-hub-recording {{
+    background-color: rgba(248, 113, 113, 0.18);
+    border-color: rgba(248, 113, 113, 0.42);
+    color: #fecaca;
+}}
+.fm-rail-hub-recording:hover {{
+    background-color: rgba(248, 113, 113, 0.28);
+    border-color: rgba(248, 113, 113, 0.55);
+    color: #ffffff;
 }}
 .fm-rail-ai {{
     background-color: {_rgba(acc, 0.18)};

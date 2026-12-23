@@ -20,6 +20,7 @@ from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango, PangoCairo  # no
 
 from . import hyprland  # noqa: E402
 from .gtk_util import add_class, icon_image, make_button, remove_class, set_icon  # noqa: E402
+from .recorder import format_elapsed  # noqa: E402
 
 MONTHS_SHORT = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN",
                 "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
@@ -367,6 +368,28 @@ class RailWindow(Gtk.Window):
         else:
             add_class(self.bt_btn, "fm-rail-btn-off")
         self.bt_btn.set_tooltip_text("Bluetooth: on" if bt else "Bluetooth: off")
+
+    def update_recorder(self, status):
+        if not isinstance(status, dict):
+            return
+        state = str(status.get("state") or "idle")
+        active = bool(status.get("active")) or state not in ("idle",)
+        if active:
+            add_class(self.hub_btn, "fm-rail-hub-recording")
+            elapsed = format_elapsed(status.get("elapsed"))
+            label = str(status.get("audio_label") or "")
+            if state == "recording":
+                tip = f"Screen recording {elapsed} • {label}" if label else f"Screen recording {elapsed}"
+            elif state == "paused":
+                tip = f"Screen recording paused {elapsed}"
+            elif state == "stopping":
+                tip = "Saving screen recording…"
+            else:
+                tip = "Screen recorder starting…"
+        else:
+            remove_class(self.hub_btn, "fm-rail-hub-recording")
+            tip = "Control hub"
+        self.hub_btn.set_tooltip_text(tip)
 
     def update_system(self, sysdata):
         if not isinstance(sysdata, dict):

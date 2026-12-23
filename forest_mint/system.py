@@ -743,6 +743,7 @@ def get_doctor(cfg):
     for cmd in (
         "hyprctl", "playerctl", "wpctl", "pactl", "nmcli", "bluetoothctl",
         "canberra-gtk-play", "brightnessctl", "arecord", "gdbus", "ffmpeg",
+        "gpu-screen-recorder", "gsr-cli",
         "awww", "swww", "hyprpaper", "hyprlock", "wofi", "fuzzel", "rofi",
         "kitty", "foot", "xdg-open",
     ):

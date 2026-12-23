@@ -5,6 +5,7 @@ the rail (or at the cursor for Moss's context menu / centred for the add-item
 dialogs).  Widgets use the generated CSS from ``themes.build_gtk_css``.
 """
 
+import os
 import time
 
 import gi
@@ -24,6 +25,7 @@ from .gtk_util import (  # noqa: E402
     make_progress,
     make_status_dot,
 )
+from .recorder import RECORDER_MODES, format_elapsed, mode_info  # noqa: E402
 from .themes import LAYOUT_PRESETS, THEME_PRESETS  # noqa: E402
 
 WIDGET_DEFS = [
@@ -190,11 +192,19 @@ class HubPanel(PopoverBase):
     def __init__(self, app, at=None):
         super().__init__(app, at)
         self.outer.pack_start(label("CONTROL PANEL", ("fm-sec-header",)), False, False, 0)
+        record_label = "Screen Record"
+        try:
+            rec = app.recorder.status()
+            if rec.get("active"):
+                record_label = f"Screen Record · {format_elapsed(rec.get('elapsed'))}"
+        except Exception:
+            pass
         items = [
             ("brightness", "Brightness", lambda: self.app.open_panel("brightness")),
             ("play", "Play / Pause Media", self._media),
             ("docker", "Docker Containers", lambda: self.app.open_panel("docker")),
             ("smarthome", "Smart Home Hub", lambda: self.app.open_panel("smarthome")),
+            ("record", record_label, self._record),
             ("settings", "System Settings", self._settings),
         ]
         for icon, text, fn in items:
@@ -204,9 +214,200 @@ class HubPanel(PopoverBase):
         self.close()
         self.app.media_action("PlayPause")
 
+    def _record(self):
+        self.close()
+        self.app.open_panel("recorder")
+
     def _settings(self):
         self.close()
         self.app.open_system_settings()
+
+
+# ---------------------------------------------------------------- recorder
+class RecorderPanel(PopoverBase):
+    name = "recorder"
+    default_width = 252
+
+    def __init__(self, app, at=None):
+        super().__init__(app, at)
+        self._rendered_key = None
+        self._elapsed_lbl = None
+        self._ticker = GLib.timeout_add(500, self._tick)
+        self.connect("destroy", self._stop_ticker)
+        self._apply(app.recorder.status())
+
+    def _stop_ticker(self, *_args):
+        if self._ticker is not None:
+            try:
+                GLib.source_remove(self._ticker)
+            except Exception:
+                pass
+            self._ticker = None
+
+    def _tick(self):
+        if self._closed:
+            self._ticker = None
+            return False
+        try:
+            status = self.app.recorder.status()
+        except Exception:
+            return True
+        self._apply(status)
+        return True
+
+    def on_recorder(self, status):
+        if not self._closed:
+            self._apply(status)
+
+    def _apply(self, status):
+        if not isinstance(status, dict):
+            return
+        key = (
+            status.get("state"),
+            status.get("audio_mode"),
+            status.get("error"),
+            status.get("last_saved"),
+            status.get("output"),
+        )
+        if key != self._rendered_key:
+            self._rendered_key = key
+            self._render(status)
+        else:
+            self._update_elapsed(status)
+
+    def _update_elapsed(self, status):
+        if self._elapsed_lbl is not None:
+            try:
+                self._elapsed_lbl.set_text(format_elapsed(status.get("elapsed")))
+            except Exception:
+                pass
+
+    def _render(self, status):
+        clear_container(self.outer)
+        self._elapsed_lbl = None
+        state = str(status.get("state") or "idle")
+        if state == "idle":
+            self._build_idle(status)
+        else:
+            self._build_active(status, state)
+        self.outer.show_all()
+
+    def _build_idle(self, status):
+        self.outer.pack_start(label("SCREEN RECORD", ("fm-sec-header",)), False, False, 0)
+        self.outer.pack_start(label("Choose audio source", ("fm-title",)), False, False, 0)
+        for mode in RECORDER_MODES:
+            self.outer.pack_start(self._mode_button(mode), False, False, 0)
+        save_dir = str(status.get("record_dir") or "~/Videos/Recordings")
+        home = os.path.expanduser("~")
+        if home and save_dir.startswith(home):
+            save_dir = "~" + save_dir[len(home):]
+        fps = status.get("fps") or 60
+        hint = label(f"Saves to {save_dir} • {fps} fps", ("fm-hint",))
+        hint.set_ellipsize(3)
+        hint.set_tooltip_text(str(status.get("record_dir") or save_dir))
+        self.outer.pack_start(hint, False, False, 0)
+        last_saved = str(status.get("last_saved") or "")
+        if last_saved:
+            last = label(f"Last: {os.path.basename(last_saved)}", ("fm-hint",))
+            last.set_ellipsize(3)
+            last.set_tooltip_text(last_saved)
+            self.outer.pack_start(last, False, False, 0)
+        err = str(status.get("error") or "")
+        if err:
+            err_lbl = label(err, ("fm-danger", "fm-sub"))
+            err_lbl.set_line_wrap(True)
+            err_lbl.set_line_wrap_mode(2)
+            self.outer.pack_start(err_lbl, False, False, 0)
+
+    def _mode_button(self, mode):
+        btn = Gtk.Button()
+        add_class(btn, "fm-item", "fm-rec-option")
+        btn.set_relief(Gtk.ReliefStyle.NONE)
+        btn.set_can_focus(False)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        ic = icon_image(mode["icon"], 17)
+        ic.set_valign(Gtk.Align.CENTER)
+        row.pack_start(ic, False, False, 0)
+        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        title = label(mode["label"], ("fm-rec-title",))
+        detail = label(mode["detail"], ("fm-rec-detail",))
+        texts.pack_start(title, False, False, 0)
+        texts.pack_start(detail, False, False, 0)
+        row.pack_start(texts, True, True, 0)
+        btn.add(row)
+        btn.set_tooltip_text(f"Start recording: {mode['label']}")
+        mid = mode["id"]
+        btn.connect("clicked", lambda _b, m=mid: self.app.recorder_start(m))
+        return btn
+
+    def _build_active(self, status, state):
+        badge_map = {
+            "starting": "STARTING",
+            "recording": "REC",
+            "paused": "PAUSED",
+            "stopping": "SAVING",
+        }
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        title = label("SCREEN RECORD", ("fm-sec-header",))
+        title.set_hexpand(True)
+        hdr.pack_start(title, True, True, 0)
+        dot = make_status_dot(danger=state in ("recording", "paused"))
+        hdr.pack_start(dot, False, False, 0)
+        hdr.pack_start(label(badge_map.get(state, state.upper()), ("fm-rec-badge",)), False, False, 0)
+        self.outer.pack_start(hdr, False, False, 0)
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        add_class(card, "fm-card")
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        status_text = {
+            "starting": "Starting recorder…",
+            "recording": "Recording",
+            "paused": "Paused",
+            "stopping": "Saving recording…",
+        }.get(state, state.title())
+        st = label(status_text, ("fm-title",))
+        st.set_hexpand(True)
+        top.pack_start(st, True, True, 0)
+        self._elapsed_lbl = label(format_elapsed(status.get("elapsed")), ("fm-rec-elapsed",), xalign=1.0)
+        top.pack_end(self._elapsed_lbl, False, False, 0)
+        card.pack_start(top, False, False, 0)
+
+        info = mode_info(status.get("audio_mode"))
+        mode_lbl = label(f"{info['label']} • {info['detail']}", ("fm-sub",))
+        mode_lbl.set_line_wrap(True)
+        mode_lbl.set_line_wrap_mode(2)
+        card.pack_start(mode_lbl, False, False, 0)
+
+        output = str(status.get("output") or "")
+        path_text = os.path.basename(output) if output else str(status.get("record_dir") or "")
+        path_lbl = label(path_text, ("fm-hint",))
+        path_lbl.set_ellipsize(3)
+        path_lbl.set_tooltip_text(output or path_text)
+        card.pack_start(path_lbl, False, False, 0)
+        self.outer.pack_start(card, False, False, 0)
+
+        if state == "recording":
+            self.outer.pack_start(item_button("Pause", self.app.recorder_toggle_pause,
+                                              icon_names="pause"), False, False, 0)
+            self.outer.pack_start(item_button("Stop Recording", self.app.recorder_stop,
+                                              icon_names="stop", danger=True), False, False, 0)
+        elif state == "paused":
+            self.outer.pack_start(item_button("Resume", self.app.recorder_toggle_pause,
+                                              icon_names="play"), False, False, 0)
+            self.outer.pack_start(item_button("Stop Recording", self.app.recorder_stop,
+                                              icon_names="stop", danger=True), False, False, 0)
+        else:
+            busy = item_button("Starting…" if state == "starting" else "Saving…",
+                               None, icon_names="record" if state == "starting" else "ok")
+            busy.set_sensitive(False)
+            self.outer.pack_start(busy, False, False, 0)
+
+        err = str(status.get("error") or "")
+        if err:
+            err_lbl = label(err, ("fm-danger", "fm-sub"))
+            err_lbl.set_line_wrap(True)
+            err_lbl.set_line_wrap_mode(2)
+            self.outer.pack_start(err_lbl, False, False, 0)
 
 
 # ------------------------------------------------------------------ volume
@@ -1026,4 +1227,5 @@ PANEL_CLASSES = {
     "smarthome": SmartHomePanel,
     "moss": MossPanel,
     "ai": AiPanel,
+    "recorder": RecorderPanel,
 }

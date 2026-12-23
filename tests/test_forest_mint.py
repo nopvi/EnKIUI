@@ -201,6 +201,9 @@ class ThemeTests(unittest.TestCase):
                 self.assertEqual(errors, [], f"{key} @ {ui_scale}: {errors}")
                 self.assertEqual(css.count("{"), css.count("}"), f"unbalanced braces for {key}")
                 self.assertNotIn(".fm-rail-launcher", css)
+                self.assertIn(".fm-rail-hub-recording", css)
+                self.assertIn(".fm-rec-option", css)
+                self.assertIn(".fm-rec-elapsed", css)
 
     def test_moss_config_resolution(self):
         from forest_mint.themes import resolve_moss_config
@@ -543,6 +546,222 @@ class RailLauncherTests(unittest.TestCase):
         self.assertNotIn('make_button("launcher"', rail_src)
         self.assertNotIn(".fm-rail-launcher", themes_src)
         self.assertIn("App drawer", rail_src)
+
+
+class RecorderTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="fm-test-rec-"))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_modes_args_elapsed_and_config_defaults(self):
+        from forest_mint.recorder import (
+            RECORDER_MODES,
+            RecorderController,
+            format_elapsed,
+            normalize_mode,
+            normalize_quality,
+        )
+        self.assertEqual([m["label"] for m in RECORDER_MODES], ["Mute", "System sound", "System + mic"])
+        self.assertEqual(normalize_mode("Mute"), "mute")
+        self.assertEqual(normalize_mode("system sound"), "system")
+        self.assertEqual(normalize_mode("System + mic"), "both")
+        self.assertEqual(normalize_mode("system sound + mic"), "both")
+        self.assertEqual(normalize_mode("nope"), "")
+        self.assertEqual(normalize_quality("bogus"), "very_high")
+        self.assertEqual(format_elapsed(0), "00:00")
+        self.assertEqual(format_elapsed(65), "01:05")
+        self.assertEqual(format_elapsed(3661), "1:01:01")
+
+        cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["recorder_audio"], "system")
+        self.assertEqual(cfg["record_fps"], 60)
+        self.assertEqual(cfg["record_quality"], "very_high")
+
+        ctrl = RecorderController(
+            record_dir=self.tmp / "rec",
+            runtime_dir=self.tmp / "run",
+            cache_dir=self.tmp / "cache",
+            fps=999,
+            quality="nope",
+        )
+        self.assertEqual(ctrl.fps, 120)
+        self.assertEqual(ctrl.quality, "very_high")
+        out = self.tmp / "out.mp4"
+        ipc = self.tmp / "rec.sock"
+        mute_args = ctrl.build_args("/usr/bin/gpu-screen-recorder", "mute", out, ipc)
+        self.assertNotIn("-a", mute_args)
+        self.assertIn("-w", mute_args)
+        self.assertIn("screen", mute_args)
+        system_args = ctrl.build_args("/usr/bin/gpu-screen-recorder", "system", out, ipc)
+        self.assertEqual(system_args[system_args.index("-a") + 1], "default_output")
+        both_args = ctrl.build_args("/usr/bin/gpu-screen-recorder", "both", out, ipc)
+        self.assertEqual(both_args[both_args.index("-a") + 1], "default_output|default_input")
+
+        ctrl.configure(audio_mode="both", fps=30, quality="high")
+        self.assertEqual(ctrl.audio_mode, "both")
+        self.assertEqual(ctrl.fps, 30)
+        self.assertEqual(ctrl.quality, "high")
+        self.assertEqual(ctrl.build_args("gsr", "mute", out, ipc)[4], "30")
+
+    def _fake_tools(self):
+        bin_dir = self.tmp / "fakebin"
+        bin_dir.mkdir(exist_ok=True)
+        gsr_log = self.tmp / "gsr.log"
+        cli_log = self.tmp / "cli.log"
+        gsr = bin_dir / "gpu-screen-recorder"
+        gsr.write_text(
+            "#!/usr/bin/env python3\n"
+            "import os, signal, sys, time\n"
+            "args = sys.argv[1:]\n"
+            "log = os.environ.get('FAKE_GSR_LOG')\n"
+            "if log:\n"
+            "    open(log, 'a').write(' '.join(args) + '\\n')\n"
+            "def val(flag):\n"
+            "    return args[args.index(flag) + 1]\n"
+            "out = val('-o')\n"
+            "ipc = val('-ipc')\n"
+            "open(out, 'wb').write(b'fake-video-data')\n"
+            "open(ipc, 'w').write(str(os.getpid()))\n"
+            "signal.signal(signal.SIGTERM, lambda *_a: sys.exit(0))\n"
+            "signal.signal(signal.SIGINT, lambda *_a: sys.exit(0))\n"
+            "while True:\n"
+            "    time.sleep(0.05)\n",
+            encoding="utf-8",
+        )
+        gsr.chmod(0o755)
+        cli = bin_dir / "gsr-cli"
+        cli.write_text(
+            "#!/usr/bin/env python3\n"
+            "import os, signal, sys\n"
+            "args = sys.argv[1:]\n"
+            "log = os.environ.get('FAKE_GSRCLI_LOG')\n"
+            "if log:\n"
+            "    open(log, 'a').write(' '.join(args) + '\\n')\n"
+            "if '-ipc' not in args:\n"
+            "    sys.exit(2)\n"
+            "ipc = args[args.index('-ipc') + 1]\n"
+            "cmd = args[2] if len(args) > 2 else ''\n"
+            "if cmd == 'stop':\n"
+            "    pid = int(open(ipc).read().strip())\n"
+            "    os.kill(pid, signal.SIGTERM)\n"
+            "sys.exit(0)\n",
+            encoding="utf-8",
+        )
+        cli.chmod(0o755)
+        env = dict(os.environ)
+        env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+        env["FAKE_GSR_LOG"] = str(gsr_log)
+        env["FAKE_GSRCLI_LOG"] = str(cli_log)
+        return env, gsr_log, cli_log
+
+    def test_start_pause_resume_stop_with_fake_recorder(self):
+        from forest_mint.recorder import RecorderController
+        env, gsr_log, cli_log = self._fake_tools()
+        changes = []
+        notifs = []
+
+        def wait_for(pred, timeout=5.0):
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                if pred():
+                    return True
+                time.sleep(0.02)
+            return False
+
+        with mock.patch.dict(os.environ, env, clear=False):
+            ctrl = RecorderController(
+                on_change=lambda: changes.append(ctrl.status()),
+                on_notify=lambda title, body: notifs.append((title, body)),
+                record_dir=self.tmp / "rec",
+                runtime_dir=self.tmp / "run",
+                cache_dir=self.tmp / "cache",
+                audio_mode="both",
+            )
+            self.assertTrue(ctrl.start())
+            self.assertTrue(wait_for(lambda: ctrl.state == "recording" and any(
+                t == "Recording started" for t, _b in notifs)))
+            status = ctrl.status()
+            self.assertTrue(status["active"])
+            self.assertEqual(status["audio_mode"], "both")
+            self.assertEqual(status["audio_label"], "System + mic")
+            out = Path(status["output"])
+            self.assertTrue(out.is_file())
+            args_text = gsr_log.read_text(encoding="utf-8")
+            self.assertIn("-a default_output|default_input", args_text)
+            self.assertIn("-q very_high", args_text)
+
+            self.assertTrue(ctrl.toggle_pause())
+            self.assertTrue(wait_for(lambda: ctrl.state == "paused"))
+            self.assertTrue(ctrl.toggle_pause())
+            self.assertTrue(wait_for(lambda: ctrl.state == "recording"))
+            self.assertEqual(cli_log.read_text(encoding="utf-8").count("set-paused"), 2)
+
+            self.assertTrue(ctrl.stop())
+            self.assertTrue(wait_for(lambda: ctrl.state == "idle" and not ctrl.busy and any(
+                t == "Recording saved" for t, _b in notifs)))
+            final = ctrl.status()
+            self.assertFalse(final["active"])
+            self.assertEqual(final["last_saved"], str(out))
+            self.assertEqual(final["error"], "")
+            self.assertTrue(any(t == "Recording saved" and str(out) in b for t, b in notifs))
+            self.assertTrue(changes)
+
+    def test_missing_tool_reports_error(self):
+        from forest_mint.recorder import RecorderController
+        notifs = []
+
+        def wait_for(pred, timeout=5.0):
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                if pred():
+                    return True
+                time.sleep(0.02)
+            return False
+
+        with mock.patch.dict(os.environ, {"PATH": str(self.tmp / "empty")}, clear=False):
+            ctrl = RecorderController(
+                on_notify=lambda title, body: notifs.append((title, body)),
+                record_dir=self.tmp / "rec",
+                runtime_dir=self.tmp / "run",
+                cache_dir=self.tmp / "cache",
+                audio_mode="mute",
+            )
+            self.assertTrue(ctrl.start())
+            self.assertTrue(wait_for(lambda: ctrl.state == "idle" and not ctrl.busy and ctrl.error))
+            self.assertIn("not installed", ctrl.error)
+            self.assertTrue(any(t == "Screen recorder" for t, _b in notifs))
+
+    def test_ui_wiring_for_record_menu(self):
+        panels_src = (ROOT / "forest_mint" / "panels.py").read_text(encoding="utf-8")
+        self.assertIn('"record", record_label', panels_src)
+        self.assertIn('self.app.open_panel("recorder")', panels_src)
+        self.assertIn("class RecorderPanel", panels_src)
+        self.assertIn('"recorder": RecorderPanel', panels_src)
+
+    def test_record_cli_command_resolution(self):
+        try:
+            from forest_mint import app as app_mod
+        except Exception as exc:  # pragma: no cover - depends on GTK typelibs
+            self.skipTest(f"app import unavailable: {exc}")
+        from types import SimpleNamespace
+
+        def resolve(*argv):
+            cmd, *rest = argv
+            return app_mod._resolve_cli_command(SimpleNamespace(ipc=None, command=cmd, rest=rest))
+
+        self.assertEqual(resolve("record"), "record:panel")
+        self.assertEqual(resolve("record", "stop"), "record:stop")
+        self.assertEqual(resolve("record", "pause"), "record:pause")
+        self.assertEqual(resolve("record", "status"), "record:status")
+        self.assertEqual(resolve("record", "system+mic"), "record:both")
+        self.assertEqual(resolve("record", "system", "sound"), "record:system")
+        self.assertEqual(resolve("record", "start", "mute"), "record:start:mute")
+        self.assertEqual(resolve("record-pause"), "record:pause")
+        self.assertEqual(resolve("panel", "recorder"), "open-panel:recorder")
+        with self.assertRaises(SystemExit):
+            resolve("record", "bogus-mode")
 
 
 class IPCTests(unittest.TestCase):

@@ -76,7 +76,7 @@ PY
 
   optional_missing=""
   for c in hyprctl playerctl wpctl nmcli bluetoothctl brightnessctl swaync-client \
-           ffmpeg wofi rofi fuzzel inter-font curl docker; do
+           ffmpeg gpu-screen-recorder gsr-cli wofi rofi fuzzel inter-font curl docker; do
     case "$c" in
       inter-font)
         fc-list 2>/dev/null | grep -i 'Inter' >/dev/null || optional_missing="$optional_missing inter-font" ;;

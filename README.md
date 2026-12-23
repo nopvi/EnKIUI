@@ -8,8 +8,8 @@ A standalone Wayland port of the [Forest Mint desktop theme](https://github.com/
 It keeps the Forest Mint look and feature set — a full-monitor Cairo HUD rendered on a
 gtk-layer-shell background surface, a frosted vertical edge rail, the **Bulbasaur** green
 Pokémon desktop companion, theme presets, an AI assistant, Docker / Smart Home panels,
-quick controls, toasts, a focus timer and a preferences window — while replacing every
-GNOME API with Hyprland / Wayland-native integrations:
+quick controls, toasts, a focus timer, screen recording with audio choices and a preferences
+window — while replacing every GNOME API with Hyprland / Wayland-native integrations:
 
 ![EnKIUI desktop HUD on Arch Linux + Hyprland](docs/screenshots/desktop-hud.png)
 
@@ -46,6 +46,10 @@ lightbox gallery, commit-by-commit build log and install guide.
 | --- | --- | --- | --- |
 | [![Bulbasaur green Pokémon pet](docs/screenshots/pet-bulbasaur.png)](docs/screenshots/pet-bulbasaur.png) | [![Japanese synced lyrics with romaji line](docs/screenshots/hud-lyrics.png)](docs/screenshots/hud-lyrics.png) | [![GitHub contributions widget](docs/screenshots/hud-github.png)](docs/screenshots/hud-github.png) | [![Rail workspace buttons and running apps](docs/screenshots/rail-workspaces.png)](docs/screenshots/rail-workspaces.png) |
 
+| Screen Record audio choices | Recording in progress |
+| --- | --- |
+| [![Screen Record panel with Mute, System sound and System + mic choices](docs/screenshots/screen-record.png)](docs/screenshots/screen-record.png) | [![Active screen recording with live timer, Pause and Stop Recording](docs/screenshots/screen-record-active.png)](docs/screenshots/screen-record-active.png) |
+
 Every feature commit in the history ships its own screenshot under `docs/screenshots/`.
 
 ## Requirements
@@ -69,6 +73,7 @@ Optional tools (features degrade gracefully when missing):
 | `swaync` (`swaync-client`) | notification list / do-not-disturb / clear |
 | `libcanberra` | focus-timer chime |
 | `ffmpeg` | voice-note / TTS recording (AI assistant) |
+| `gpu-screen-recorder` (`gsr-cli`) | screen recording via the control hub (**Mute**, **System sound**, **System + mic**) |
 | `wofi`, `rofi` or `fuzzel` | app drawer button at the bottom of the rail |
 | `inter-font` | HUD typography (falls back to the default sans font) |
 | `curl`, `docker`, `grim`/`slurp` | optional integrations / screenshots |
@@ -191,8 +196,11 @@ newline-terminated commands:
 ```bash
 forest-mint --daemon             # run the HUD + rail daemon
 forest-mint status               # JSON status
-forest-mint panel hub            # hub | volume | brightness | wifi | power | theme | widgets
-                                 # docker | smarthome | moss | ai
+forest-mint panel hub            # hub | recorder | volume | brightness | wifi | power | theme
+                                 # widgets | docker | smarthome | moss | ai
+forest-mint record               # open the Screen Record panel (Mute / System / System + mic)
+forest-mint record mute          # start recording: mute | system | both (System + mic)
+forest-mint record pause         # pause/resume/toggle-stop: pause, resume, toggle, stop, status
 forest-mint input todo           # add-item dialog: todo | note | agenda
 forest-mint toggle-ai            # AI assistant popover
 forest-mint toggle-focus         # start/pause focus timer
@@ -222,6 +230,33 @@ monitor; `forest-mint wallpaper /path/to/image.png` applies another image. The d
 applies the bundled default once at startup **only when no wallpaper is active**, so an
 existing or user-chosen wallpaper is never overwritten. The **Auto Wallpaper** theme reads
 the currently displayed wallpaper (via `awww`/`swww` or `hyprpaper`) for its palette.
+
+### Screen recording
+
+Click the three-dot **control hub** button on the rail and choose **Screen Record** (or run
+`forest-mint record`). The recorder panel offers three audio modes before starting:
+
+| Choice | Audio | Recorder argument |
+| --- | --- | --- |
+| **Mute** | no audio | *(none)* |
+| **System sound** | desktop audio only | `-a default_output` |
+| **System + mic** | desktop audio mixed with the default microphone | `-a "default_output\|default_input"` |
+
+Recording uses `gpu-screen-recorder` (`gsr-cli` for IPC) and saves MP4 files to
+`~/Videos/Recordings` by default. While recording, the panel shows a live timer and
+Pause/Resume and Stop Recording controls, and the rail's three-dot button turns red; closing the
+panel keeps the recording running. Stopping sends a desktop notification and HUD toast with the
+saved file path.
+
+Configuration keys in `config.json`:
+
+- `recorder_audio` — default audio mode (`mute`, `system` or `both`; default `system`).
+- `record_dir` — output folder (empty = `~/Videos/Recordings`; `FOREST_MINT_RECORD_DIR` also works).
+- `record_fps` — frame rate 15–120 (default `60`).
+- `record_quality` — `low`, `medium`, `high`, `very_high` (default) or `ultra`.
+
+CLI/IPC: `forest-mint record [panel]`, `forest-mint record <mute|system|both>` (also accepts
+`system sound`, `system+mic`, `system sound + mic`), and `forest-mint record stop|pause|resume|toggle|status`.
 
 ### Terminal theme sync
 
@@ -307,7 +342,8 @@ Environment overrides (handy for testing): `FOREST_MINT_CONFIG_DIR`, `FOREST_MIN
 - **`forest-mint-prefs`** — ordinary floating GTK 3 window (app id `forest-mint-prefs`,
   Hyprland float/center/size window rule).
 - **Backend** — pure Python modules: `config`, `hyprland`, `system`, `media`, `smarthome`,
-  `ai`, `themes`, `terminal`, `moss_render`; UI in `hud`, `rail`, `panels`, `prefs`, `gtk_util`, `app`.
+  `ai`, `themes`, `terminal`, `recorder`, `moss_render`; UI in `hud`, `rail`, `panels`, `prefs`,
+  `gtk_util`, `app`.
 - **IPC** — `forest_mint/ipc.py`; daemon controller in `app.py` dispatches commands and replies
   over a newline-terminated Unix socket.
 
@@ -338,8 +374,9 @@ python3 -m unittest discover -s tests -v
 Tests cover configuration/CLI data commands, theme/CSS generation (every preset is loaded
 through `Gtk.CssProvider` to catch GTK3 CSS errors), monitor selection, Lua/legacy Hyprland
 dispatch translation, Japanese lyric/romaji conversion, kitty + Starship terminal palette
-sync, Moss rendering to a Cairo surface, IPC round-trips and an isolated-HOME
-installer/uninstaller run.
+sync, screen-recorder mode/argument building and state transitions with a fake
+`gpu-screen-recorder`/`gsr-cli`, Moss rendering to a Cairo surface, IPC round-trips and an
+isolated-HOME installer/uninstaller run.
 
 ## Troubleshooting
 
