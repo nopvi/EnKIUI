@@ -57,13 +57,19 @@ class RailWindow(Gtk.Window):
         GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
         GtkLayerShell.set_exclusive_zone(self, self.rail_w)
         is_right = self._is_right()
+        # Hyprland only honours a side exclusive zone when the surface is also
+        # anchored to both TOP and BOTTOM (a TOP+LEFT corner anchor is treated
+        # as ambiguous and reserves nothing).  With both vertical anchors the
+        # compositor stretches the surface to the monitor height, so compensate
+        # for any existing top/bottom exclusive zones (e.g. another bar) with a
+        # bottom margin: surface = [reserved_top .. monitor_height - reserved_bottom].
         GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.TOP, True)
-        # Anchor TOP only with an explicit usable height (monitor height minus
-        # top/bottom exclusive zones): anchoring TOP+BOTTOM makes layer-shell
-        # stretch the surface to the full monitor height and clip it below the
-        # screen when another bar already reserves the top edge.
+        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, True)
         GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.LEFT, not is_right)
         GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.RIGHT, is_right)
+        extra_v = max(0, int(self.monitor.get("height", 1080) or 1080) - self.usable_h)
+        if extra_v:
+            GtkLayerShell.set_margin(self, GtkLayerShell.Edge.BOTTOM, extra_v)
         if self.monitor and self.monitor.get("_gdk_monitor") is not None:
             try:
                 GtkLayerShell.set_monitor(self, self.monitor["_gdk_monitor"])
