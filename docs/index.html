@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>EnKIUI — Forest Mint Desktop for Arch Linux + Hyprland</title>
-  <meta name="description" content="EnKIUI is a standalone Wayland port of the Forest Mint desktop theme for Arch Linux and Hyprland: a full-monitor Cairo HUD, frosted edge rail, Bulbasaur companion, AI assistant, terminal theme sync and more.">
+  <meta name="description" content="EnKIUI is a standalone Wayland port of the Forest Mint desktop theme for Arch Linux and Hyprland: a full-monitor Cairo HUD, frosted edge rail, Bulbasaur companion, AI assistant, screen recording with audio choices, terminal theme sync and more.">
   <meta name="theme-color" content="#061412">
   <meta property="og:type" content="website">
   <meta property="og:title" content="EnKIUI — Forest Mint Desktop for Arch Linux + Hyprland">
-  <meta property="og:description" content="A standalone Wayland desktop UI: full-monitor Cairo HUD, frosted edge rail, green Pokémon companion, themes, AI assistant and terminal sync.">
+  <meta property="og:description" content="A standalone Wayland desktop UI: full-monitor Cairo HUD, frosted edge rail, green Pokémon companion, themes, AI assistant, screen recording and terminal sync.">
   <meta property="og:url" content="https://nopvi.github.io/EnKIUI/">
   <meta property="og:image" content="https://nopvi.github.io/EnKIUI/screenshots/desktop-hud.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -47,8 +47,9 @@
         <p class="hero-lead">
           <strong>EnKIUI</strong> is a standalone port of the Forest Mint desktop theme to
           Arch Linux + Hyprland. A full-monitor Cairo HUD, frosted edge rail, green Pokémon
-          companion, theme presets, AI assistant and live terminal sync — without GNOME Shell,
-          without replacing your existing bar, and without <code>sudo</code>.
+          companion, theme presets, AI assistant, screen recording with audio choices and live
+          terminal sync — without GNOME Shell, without replacing your existing bar, and without
+          <code>sudo</code>.
         </p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="https://github.com/nopvi/EnKIUI" target="_blank" rel="noopener">
@@ -58,16 +59,16 @@
           <a class="btn btn-ghost" href="#install">Install guide <span aria-hidden="true">↓</span></a>
         </div>
         <ul class="hero-meta" aria-label="Project facts">
-          <li><strong>29</strong> tests passing</li>
+          <li><strong>35</strong> tests passing</li>
           <li><strong>0</strong> GNOME dependencies</li>
           <li><strong>4-tab</strong> preferences</li>
           <li><strong>MIT</strong> licensed</li>
         </ul>
       </div>
 
-      <figure class="hero-shot frame reveal" data-lightbox data-caption="EnKIUI live on Arch Linux + Hyprland — full-monitor HUD, frosted rail, synced lyrics, GitHub contributions and Bulbasaur on a green desktop wallpaper.">
+      <figure class="hero-shot frame reveal" data-lightbox data-caption="EnKIUI live on Arch Linux + Hyprland — full-monitor HUD, frosted rail, now playing, focus timer, GitHub contributions and Bulbasaur on a green desktop wallpaper.">
         <div class="frame-bar" aria-hidden="true"><span></span><span></span><span></span><em>EnKIUI · eDP-1 · 1920×1080</em></div>
-        <img src="screenshots/desktop-hud.png" width="1920" height="1080" alt="EnKIUI desktop showing the full-monitor Forest Mint HUD, left rail, Japanese synced lyrics, GitHub contributions grid and green Bulbasaur pet on a green wallpaper." fetchpriority="high">
+        <img src="screenshots/desktop-hud.png" width="1920" height="1080" alt="EnKIUI desktop showing the full-monitor Forest Mint HUD, left rail, weather, to-do list, now playing, focus timer, GitHub contributions grid and green Bulbasaur pet on a green wallpaper." fetchpriority="high">
         <figcaption>
           <span class="live-pill"><span class="pulse"></span> Live desktop</span>
           Full-monitor Cairo HUD · frosted rail · green Pokémon companion
@@ -108,8 +109,8 @@
           </div>
           <h3>Frosted edge rail</h3>
           <p>A 54 px TOP-layer rail reserves its own exclusive zone so tiled windows never sit
-            underneath it. Launcher, show-desktop, six numbered workspace buttons, live app icons
-            with running state, quick controls and power menu.</p>
+            underneath it. Show desktop, six numbered workspace buttons, live app icons with
+            running state, quick controls, control hub, power menu and app drawer.</p>
           <ul class="chips"><li>TOP + BOTTOM anchored</li><li>left or right edge</li><li>focus running windows</li></ul>
         </article>
 
@@ -148,13 +149,25 @@
 
         <article class="feature-card reveal">
           <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg>
+          </div>
+          <h3>Control hub &amp; screen recording</h3>
+          <p>The three-dot control hub bundles brightness, media playback, Docker containers,
+            Smart Home and System Settings — plus <strong>Screen Record</strong> with
+            <strong>Mute</strong>, <strong>System sound</strong> and <strong>System + mic</strong>
+            choices, a live timer, Pause/Resume and Stop Recording.</p>
+          <ul class="chips"><li>3 audio modes</li><li>gpu-screen-recorder</li><li>red recording indicator</li></ul>
+        </article>
+
+        <article class="feature-card reveal">
+          <div class="feature-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
           </div>
           <h3>Preferences, CLI &amp; IPC</h3>
           <p>Four floating GTK 3 tabs for general, widgets, pet and integrations. Save &amp; Apply
             reloads the daemon live. Every widget and action is also scriptable through the
             <code>forest-mint</code> CLI and a newline-terminated Unix socket.</p>
-          <ul class="chips"><li>4-tab prefs</li><li>10 feature commits</li><li>scriptable IPC</li></ul>
+          <ul class="chips"><li>4-tab prefs</li><li>12 feature commits</li><li>scriptable IPC</li></ul>
         </article>
       </div>
     </section>
@@ -168,27 +181,35 @@
       </div>
 
       <div class="gallery-grid">
-        <figure class="shot-card reveal" data-lightbox data-caption="Full desktop — Forest Mint HUD, rail, synced lyrics, GitHub contributions and Bulbasaur.">
-          <img src="screenshots/desktop-hud.png" width="1920" height="1080" loading="lazy" alt="Full EnKIUI desktop screenshot">
+        <figure class="shot-card reveal" data-lightbox data-caption="Full desktop — Forest Mint HUD, frosted rail, now playing, focus timer, GitHub contributions and Bulbasaur.">
+          <img src="screenshots/desktop-hud.png" width="1920" height="1080" loading="lazy" alt="EnKIUI desktop with Forest Mint HUD, frosted rail, weather, to-do list, now playing and Bulbasaur">
           <figcaption><span>01</span> Full desktop &amp; HUD</figcaption>
         </figure>
-        <figure class="shot-card reveal" data-lightbox data-caption="Control hub — brightness, media playback, Docker containers, Smart Home and settings.">
-          <img src="screenshots/control-hub.png" width="1920" height="1080" loading="lazy" alt="EnKIUI control hub panel open over the desktop">
+        <figure class="shot-card reveal" data-lightbox data-caption="Control hub — brightness, media playback, Docker containers, Smart Home, Screen Record and System Settings.">
+          <img src="screenshots/control-hub.png" width="1920" height="1080" loading="lazy" alt="EnKIUI control hub panel open over the desktop with Screen Record in the menu">
           <figcaption><span>02</span> Control hub</figcaption>
+        </figure>
+        <figure class="shot-card reveal" data-lightbox data-caption="Screen Record — choose Mute, System sound or System + mic before starting a recording.">
+          <img src="screenshots/screen-record.png" width="1920" height="1080" loading="lazy" alt="Screen Record panel with Mute, System sound and System + mic audio choices">
+          <figcaption><span>03</span> Screen Record audio choices</figcaption>
+        </figure>
+        <figure class="shot-card reveal" data-lightbox data-caption="Recording in progress — live timer, Pause/Resume and Stop Recording controls with the control hub button lit red.">
+          <img src="screenshots/screen-record-active.png" width="1920" height="1080" loading="lazy" alt="Active screen recording panel showing elapsed timer, Pause and Stop Recording buttons and a red hub indicator">
+          <figcaption><span>04</span> Recording in progress</figcaption>
         </figure>
         <figure class="shot-card reveal" data-lightbox data-caption="Preferences — General, Widgets, Moss/pet and AI &amp; Integrations tabs.">
           <img src="screenshots/preferences.png" width="1920" height="1080" loading="lazy" alt="Forest Mint Preferences window with General tab open">
-          <figcaption><span>03</span> Preferences window</figcaption>
+          <figcaption><span>05</span> Preferences window</figcaption>
         </figure>
         <figure class="shot-card reveal" data-lightbox data-caption="Terminal sync — kitty palette and Starship prompt follow the active Forest Mint theme.">
           <img src="screenshots/terminal-sync.png" width="1920" height="1080" loading="lazy" alt="kitty terminal with dark green background and mint Starship prompt">
-          <figcaption><span>04</span> kitty + Starship theme sync</figcaption>
+          <figcaption><span>06</span> kitty + Starship theme sync</figcaption>
         </figure>
       </div>
 
       <div class="closeup-grid">
         <figure class="shot-card tall reveal" data-lightbox data-caption="Rail — workspace buttons 1–6 with active workspace highlight above running app icons.">
-          <img src="screenshots/rail-workspaces.png" width="336" height="936" loading="lazy" alt="Frosted rail close-up showing workspace buttons 1 to 6 and running Chrome, Spotify and terminal icons">
+          <img src="screenshots/rail-workspaces.png" width="336" height="936" loading="lazy" alt="Frosted rail close-up showing show desktop, workspace buttons 1 to 6 and running Chrome and terminal icons">
           <figcaption><span>Rail</span> Workspaces 1–6 + apps</figcaption>
         </figure>
         <figure class="shot-card reveal" data-lightbox data-caption="Japanese synced lyrics with a Hepburn romaji line, now playing and focus timer.">
@@ -219,7 +240,7 @@
         <p class="kicker">Build log</p>
         <h2>One feature per commit, with its screenshot.</h2>
         <p>Every feature commit links its own live screenshot in <code>docs/screenshots/</code>.
-          Follow the history from the initial port to Bulbasaur.</p>
+          Follow the history from the initial port to Bulbasaur and screen recording.</p>
       </div>
 
       <ol class="timeline">
@@ -313,6 +334,24 @@
           </div>
           <a class="commit-link" href="https://github.com/nopvi/EnKIUI/commit/8596926" target="_blank" rel="noopener">Commit ↗</a>
         </li>
+        <li class="commit reveal">
+          <div class="commit-thumb"><img src="screenshots/rail.png" loading="lazy" alt=""></div>
+          <div class="commit-body">
+            <div class="commit-meta"><code>1cfdcf0</code><span>Rail</span></div>
+            <h3>rail: remove unused top launcher button</h3>
+            <p>Drops the circular launcher shortcut above the workspace buttons while keeping the app drawer button at the bottom; rail, desktop and control hub screenshots are refreshed.</p>
+          </div>
+          <a class="commit-link" href="https://github.com/nopvi/EnKIUI/commit/1cfdcf0" target="_blank" rel="noopener">Commit ↗</a>
+        </li>
+        <li class="commit reveal">
+          <div class="commit-thumb"><img src="screenshots/screen-record.png" loading="lazy" alt=""></div>
+          <div class="commit-body">
+            <div class="commit-meta"><code>577b9d7</code><span>Recorder</span></div>
+            <h3>recorder: add control hub screen recording with audio choices</h3>
+            <p>Adds <strong>Screen Record</strong> to the control hub with Mute, System sound and System + mic modes, live timer, Pause/Resume/Stop controls, red hub indicator, CLI/IPC commands and gpu-screen-recorder integration.</p>
+          </div>
+          <a class="commit-link" href="https://github.com/nopvi/EnKIUI/commit/577b9d7" target="_blank" rel="noopener">Commit ↗</a>
+        </li>
       </ol>
     </section>
 
@@ -358,7 +397,7 @@ hyprctl reload</code></pre>
           </div>
           <div class="note">
             <span class="note-icon" aria-hidden="true">❯</span>
-            <div><h3>Optional tools degrade gracefully</h3><p>kitty, Starship, playerctl, wpctl, nmcli, bluetoothctl, swaync, docker, grim and curl are used when present.</p></div>
+            <div><h3>Optional tools degrade gracefully</h3><p>kitty, Starship, playerctl, wpctl, nmcli, bluetoothctl, swaync, gpu-screen-recorder, docker, grim and curl are used when present.</p></div>
           </div>
         </div>
       </div>
