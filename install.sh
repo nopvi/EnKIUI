@@ -84,6 +84,8 @@ PY
         command -v "$c" >/dev/null 2>&1 || optional_missing="$optional_missing $c" ;;
     esac
   done
+  python3 -c 'import pykakasi' >/dev/null 2>&1 || optional_missing="$optional_missing python-pykakasi"
+  fc-list :lang=ja 2>/dev/null | grep -q . || optional_missing="$optional_missing ttf-vlgothic"
   [ -n "$optional_missing" ] && say "Optional tools not found:$optional_missing (features using them stay disabled/fallback)"
 fi
 

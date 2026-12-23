@@ -15,6 +15,17 @@ from pathlib import Path
 
 from .config import CACHE_DIR, is_fresh, read_json, write_json
 
+LRCLIB_UA = "ForestMint/1.0 (Arch Linux + Hyprland port)"
+_LYRIC_RETRY = {}
+_LYRIC_RETRY_SECS = 45.0
+_ROMAJI_CACHE = {}
+_ROMAJI_CACHE_LIMIT = 512
+_KAKASI = None
+_KAKASI_FAILED = False
+_TS_TAG_RE = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]")
+_ENHANCED_TAG_RE = re.compile(r"<\d+:\d+(?:\.\d+)?>")
+
+
 def _gdbus_mpris(prop_or_method: str, is_method=False):
     try:
         res = subprocess.run(
@@ -116,6 +127,176 @@ def play_song(query: str):
     return True
 
 
+def _has_japanese(text):
+    for ch in str(text or ""):
+        o = ord(ch)
+        if (0x3040 <= o <= 0x30FF or 0x31F0 <= o <= 0x31FF or 0x3400 <= o <= 0x9FFF
+                or 0xFF66 <= o <= 0xFF9F):
+            return True
+    return False
+
+
+def _is_hiragana(ch):
+    return "\u3040" <= ch <= "\u309f"
+
+
+def _get_kakasi():
+    global _KAKASI, _KAKASI_FAILED
+    if _KAKASI is not None or _KAKASI_FAILED:
+        return _KAKASI
+    try:
+        import pykakasi  # optional dependency: python-pykakasi (extra)
+        _KAKASI = pykakasi.kakasi()
+    except Exception:
+        _KAKASI_FAILED = True
+        _KAKASI = None
+    return _KAKASI
+
+
+def to_romaji(text):
+    """Convert Japanese lyrics (kanji/kana) to Hepburn romaji.
+
+    Returns "" for non-Japanese text (so English lyrics are not duplicated)
+    and when pykakasi is not installed.  Particle readings are corrected
+    (は -> wa, へ -> e, を -> o) because kakasi otherwise prints "ha"/"he"/"wo".
+    """
+    text = str(text or "").strip()
+    if not text or not _has_japanese(text):
+        return ""
+    if text in _ROMAJI_CACHE:
+        return _ROMAJI_CACHE[text]
+    kks = _get_kakasi()
+    if kks is None:
+        return ""
+    try:
+        tokens = []
+        for item in kks.convert(text):
+            orig = str(item.get("orig") or "")
+            rom = str(item.get("hepburn") or item.get("romaji") or item.get("hira") or orig)
+            rom = rom.replace("・", " ").strip()
+            if not rom:
+                continue
+            if orig == "は":
+                rom = "wa"
+            elif orig.endswith("は") and rom.endswith("ha"):
+                rom = rom[:-2] + "wa"
+            elif orig == "へ":
+                rom = "e"
+            elif orig == "を":
+                rom = "o"
+            tokens.append((orig, rom))
+        out = ""
+        prev_orig = ""
+        punctuation = "、。！？!?.,;:・"
+        for orig, rom in tokens:
+            need_space = bool(out)
+            if need_space:
+                if orig and orig[0] in punctuation:
+                    need_space = False
+                elif prev_orig and prev_orig[-1] in punctuation:
+                    need_space = False
+                elif (prev_orig and orig and _is_hiragana(prev_orig[-1])
+                      and _is_hiragana(orig[0])):
+                    # Inflectional endings split by kakasi (解け + るまで ->
+                    # toke + rumade) join without a space.
+                    need_space = False
+            out += (" " if need_space else "") + rom
+            prev_orig = orig
+        out = re.sub(r"\s+", " ", out).strip()
+    except Exception:
+        return ""
+    if len(_ROMAJI_CACHE) >= _ROMAJI_CACHE_LIMIT:
+        _ROMAJI_CACHE.clear()
+    _ROMAJI_CACHE[text] = out
+    return out
+
+
+def _parse_synced_lyrics(text):
+    """Parse LRC text into sorted ``[timestamp_sec, line]`` pairs."""
+    out = []
+    for raw in str(text or "").splitlines():
+        line = raw.strip()
+        tags = list(_TS_TAG_RE.finditer(line))
+        if not tags:
+            continue
+        m = re.match(r"^(?:\s*\[\d+:\d+(?:\.\d+)?\])+\s*(.*)$", line)
+        words = m.group(1) if m else line[tags[-1].end():]
+        words = _ENHANCED_TAG_RE.sub("", words).strip()
+        if not words:
+            continue
+        for tag in tags:
+            ts = round(int(tag.group(1)) * 60 + float(tag.group(2)), 3)
+            out.append([ts, words])
+    out.sort(key=lambda x: x[0])
+    return out
+
+
+def _http_json(url, timeout=2.5):
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": LRCLIB_UA})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except Exception:
+        return None
+
+
+def _lyric_variants(title, artist):
+    """Query variants: raw metadata, cleaned title, primary artist."""
+    def clean_title(t):
+        t = re.sub(
+            r"\s*[\(\[][^)\]]*(?:feat\.?|ft\.?|with\s|remaster|live|version|ver\.?|edit|mix)[^)\]]*[\)\]]",
+            "", t, flags=re.I)
+        return re.sub(r"\s+", " ", t).strip()
+
+    def primary_artist(a):
+        return re.split(r"\s*(?:,|&|;|\bfeat\.?\b|\bft\.?\b|\s+x\s+)\s*", a,
+                        maxsplit=1, flags=re.I)[0].strip()
+
+    ct = clean_title(title) or title
+    pa = primary_artist(artist) or artist
+    pairs = []
+    for tt, aa in ((title, artist), (ct, artist), (title, pa), (ct, pa)):
+        if tt and aa and (tt, aa) not in pairs:
+            pairs.append((tt, aa))
+    return pairs
+
+
+def _fetch_synced_lyrics(title, artist, duration=0.0):
+    """Look up time-synced lyrics on LRCLIB (exact /get, then /search)."""
+    pairs = _lyric_variants(title, artist)
+    for tt, aa in pairs:
+        url = "https://lrclib.net/api/get?" + urllib.parse.urlencode(
+            {"track_name": tt, "artist_name": aa})
+        data = _http_json(url)
+        if isinstance(data, dict):
+            parsed = _parse_synced_lyrics(data.get("syncedLyrics") or "")
+            if parsed:
+                return parsed
+    for tt, aa in pairs:
+        url = "https://lrclib.net/api/search?" + urllib.parse.urlencode(
+            {"track_name": tt, "artist_name": aa})
+        data = _http_json(url)
+        if not isinstance(data, list):
+            continue
+        candidates = []
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            parsed = _parse_synced_lyrics(item.get("syncedLyrics") or "")
+            if not parsed:
+                continue
+            try:
+                dur = float(item.get("duration") or 0)
+            except (TypeError, ValueError):
+                dur = 0.0
+            diff = abs(dur - float(duration)) if duration and dur else 9999.0
+            candidates.append((diff, parsed))
+        if candidates:
+            candidates.sort(key=lambda c: c[0])
+            return candidates[0][1]
+    return []
+
+
 def get_mpris():
     last_file = CACHE_DIR / "last_track.json"
     last_track = read_json(last_file)
@@ -149,36 +330,42 @@ def get_mpris():
     })
 
     lyric_line, lyric_next = "", ""
+    lyric_romaji, lyric_next_romaji = "", ""
     if artist and title:
         key = hashlib.md5(f"{artist}|{title}".lower().encode()).hexdigest()[:12]
         l_cache = CACHE_DIR / f"lyrics_{key}.json"
         l_data = read_json(l_cache)
-        if l_data is None:
-            l_data = {"synced": []}
-            try:
-                u = f"https://lrclib.net/api/get?{urllib.parse.urlencode({'track_name': title, 'artist_name': artist})}"
-                with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "ForestMint/1.0"}), timeout=2.5) as r:
-                    p = json.loads(r.read().decode("utf-8"))
-                if p.get("syncedLyrics"):
-                    parsed = []
-                    for ln in p["syncedLyrics"].splitlines():
-                        m = re.match(r"\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)", ln.strip())
-                        if m and m.group(3).strip():
-                            parsed.append([int(m.group(1)) * 60 + float(m.group(2)), m.group(3).strip()])
-                    l_data["synced"] = parsed
-            except Exception:
-                pass
-            write_json(l_cache, l_data)
-        synced = l_data.get("synced", [])
+        synced = l_data.get("synced") if isinstance(l_data, dict) else None
+        if not isinstance(synced, list):
+            synced = []
+        if not synced:
+            # Never cache an empty/failed lookup (old versions did, which left
+            # a track permanently without lyrics after one transient error);
+            # retry after a short back-off instead.
+            now = time.monotonic()
+            if now >= _LYRIC_RETRY.get(key, 0.0):
+                fetched = _fetch_synced_lyrics(title, artist, length_s)
+                if fetched:
+                    synced = fetched
+                    write_json(l_cache, {"synced": synced, "fetched_at": int(time.time())})
+                    _LYRIC_RETRY.pop(key, None)
+                else:
+                    _LYRIC_RETRY[key] = now + _LYRIC_RETRY_SECS
         idx = -1
-        for i, (ts, _) in enumerate(synced):
+        for i, item in enumerate(synced):
+            try:
+                ts = float(item[0])
+            except (TypeError, ValueError, IndexError):
+                continue
             if ts <= pos_s + 0.3:
                 idx = i
             else:
                 break
         if idx >= 0:
-            lyric_line = synced[idx][1]
-            lyric_next = synced[idx + 1][1] if idx + 1 < len(synced) else ""
+            lyric_line = str(synced[idx][1])
+            lyric_next = str(synced[idx + 1][1]) if idx + 1 < len(synced) else ""
+            lyric_romaji = to_romaji(lyric_line)
+            lyric_next_romaji = to_romaji(lyric_next)
 
     return {
         "playing": True,
@@ -190,6 +377,8 @@ def get_mpris():
         "len": round(length_s),
         "lyric": lyric_line,
         "lyric_next": lyric_next,
+        "lyric_romaji": lyric_romaji,
+        "lyric_next_romaji": lyric_next_romaji,
     }
 
 

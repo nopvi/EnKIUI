@@ -670,9 +670,14 @@ class HudWindow(Gtk.Window):
         cy += round(15 * s)
         _, h = draw_text(cr, mpris.get("lyric") or "", x, cy, 15 * s, "#f0fdf4", weight=600,
                          max_w=w, max_lines=2, shadow=True)
-        cy += h + round(3 * s)
+        cy += h + round(2 * s)
+        romaji = str(mpris.get("lyric_romaji") or "").strip()
+        if romaji:
+            _, hr = draw_text(cr, romaji, x, cy, 11 * s, t["accent_soft"], weight=500,
+                              max_w=w, max_lines=2, shadow=True)
+            cy += hr + round(3 * s)
         if mpris.get("lyric_next"):
-            _, h2 = draw_text(cr, mpris.get("lyric_next"), x, cy, 11 * s, t["accent_soft"],
+            _, h2 = draw_text(cr, mpris.get("lyric_next"), x, cy, 11 * s, self._muted(),
                               italic=True, max_w=w, max_lines=1, shadow=True)
             cy += h2
         self._lyrics_bottom = cy

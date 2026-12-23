@@ -50,6 +50,8 @@ Optional tools (features degrade gracefully when missing):
 | `wofi`, `rofi` or `fuzzel` | application launcher button in the rail |
 | `inter-font` | HUD typography (falls back to the default sans font) |
 | `curl`, `docker`, `grim`/`slurp` | optional integrations / screenshots |
+| `python-pykakasi` | kanji/kana → Hepburn romaji line under Japanese synced lyrics |
+| `ttf-vlgothic` (or `noto-fonts-cjk`) | Japanese lyric glyphs in the Cairo/Pango HUD |
 
 Check your environment anytime:
 
@@ -109,7 +111,10 @@ The uninstaller stops the daemon, removes only files installed by `install.sh`, 
 
 - **Center**: large clock + date.
 - **Left column**: Weather (click to cycle extra cities / refresh), To-Do checklist (`+`, pin, clear),
-  Now Playing + seek bar + playback controls, Synced Lyrics, Focus timer.
+  Now Playing + seek bar + playback controls, Synced Lyrics (LRCLIB lookup with `/api/search`
+  fallback; Japanese kanji/kana lines show a Hepburn romaji line underneath when
+  `python-pykakasi` is installed, and need a Japanese font such as `ttf-vlgothic` for the
+  glyphs), Focus timer.
 - **Right column**: Agenda, System meters (CPU/RAM/Disk/Network/Battery/Temp), Quick Notes,
   GitHub contributions grid, Tech News / RSS feed.
 - **Bottom-left (above Now Playing)**: Notifications (swaync; hidden when empty) and

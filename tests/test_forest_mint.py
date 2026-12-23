@@ -312,6 +312,72 @@ class HyprlandTests(unittest.TestCase):
             hyprland._DISPATCH_MODE = old
 
 
+class LyricsTests(unittest.TestCase):
+    def test_parse_synced_lyrics(self):
+        from forest_mint.media import _parse_synced_lyrics
+        lrc = (
+            "[ar:Eve]\n"
+            "[00:12.34] こんにちは\n"
+            "[00:15.00][00:20.50] さようなら\n"
+            "[00:25.10]<00:25.10>hello <00:26.00>world\n"
+            "[00:30.00]\n"
+        )
+        parsed = _parse_synced_lyrics(lrc)
+        self.assertEqual(parsed, [
+            [12.34, "こんにちは"],
+            [15.0, "さようなら"],
+            [20.5, "さようなら"],
+            [25.1, "hello world"],
+        ])
+        self.assertEqual(_parse_synced_lyrics(""), [])
+
+    def test_to_romaji(self):
+        from forest_mint import media
+        if media._get_kakasi() is None:
+            self.skipTest("python-pykakasi not installed")
+        self.assertEqual(media.to_romaji("Hello world"), "")
+        self.assertEqual(media.to_romaji("この魔法が解けるまで"), "kono mahou ga tokerumade")
+        self.assertEqual(media.to_romaji("朝が降るまでは"), "asa ga furumadewa")
+        self.assertIn("keshiki", media.to_romaji("この景色を眺めていたいから"))
+        self.assertEqual(media.to_romaji(""), "")
+
+    def test_fetch_synced_lyrics_exact_and_search_fallback(self):
+        from forest_mint import media
+        exact = {"syncedLyrics": "[00:01.00]exact line"}
+        with mock.patch.object(media, "_http_json", return_value=exact) as hj:
+            self.assertEqual(media._fetch_synced_lyrics("Shirayuki", "Eve"), [[1.0, "exact line"]])
+            self.assertEqual(hj.call_count, 1)
+            self.assertIn("/api/get?", hj.call_args[0][0])
+
+        # /api/get fails (None) for every variant -> /api/search fallback picks
+        # the result with the closest duration that actually has syncedLyrics.
+        search = [
+            {"duration": 100.0, "syncedLyrics": "[00:01.00]wrong"},
+            {"duration": 180.0, "syncedLyrics": "[00:02.00]right"},
+            {"duration": 179.0, "syncedLyrics": ""},
+        ]
+        calls = []
+
+        def fake_http(url, timeout=2.5):
+            calls.append(url)
+            if "/api/search?" in url:
+                return search
+            return None
+
+        with mock.patch.object(media, "_http_json", side_effect=fake_http):
+            got = media._fetch_synced_lyrics("Song (feat. Guest) [Remastered]", "Artist & Other", 179.5)
+        self.assertEqual(got, [[2.0, "right"]])
+        self.assertTrue(any("/api/get?" in u for u in calls))
+        self.assertTrue(any("/api/search?" in u for u in calls))
+        # Cleaned variant (title without decorations, primary artist) is queried.
+        self.assertTrue(any("Artist" in u and "Guest" not in u and "Remastered" not in u for u in calls))
+
+    def test_fetch_failure_is_empty(self):
+        from forest_mint import media
+        with mock.patch.object(media, "_http_json", return_value=None):
+            self.assertEqual(media._fetch_synced_lyrics("Unknown", "Nobody"), [])
+
+
 class MossTests(unittest.TestCase):
     def test_draw_all_species_and_skins(self):
         import cairo
