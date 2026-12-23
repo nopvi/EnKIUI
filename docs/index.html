@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EnKIUI — Forest Mint Desktop for Arch Linux + Hyprland</title>
+  <meta name="description" content="EnKIUI is a standalone Wayland port of the Forest Mint desktop theme for Arch Linux and Hyprland: a full-monitor Cairo HUD, frosted edge rail, Bulbasaur companion, AI assistant, terminal theme sync and more.">
+  <meta name="theme-color" content="#061412">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="EnKIUI — Forest Mint Desktop for Arch Linux + Hyprland">
+  <meta property="og:description" content="A standalone Wayland desktop UI: full-monitor Cairo HUD, frosted edge rail, green Pokémon companion, themes, AI assistant and terminal sync.">
+  <meta property="og:url" content="https://nopvi.github.io/EnKIUI/">
+  <meta property="og:image" content="https://nopvi.github.io/EnKIUI/screenshots/desktop-hud.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23061412'/%3E%3Cpath d='M18 38c0-14 11-22 28-22 0 17-8 28-22 28-2 0-4-2-6-6Z' fill='%239cf6c8'/%3E%3Cpath d='M17 48c6-11 14-17 25-21' stroke='%23061412' stroke-width='4' stroke-linecap='round' fill='none'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <nav class="nav container" aria-label="Main navigation">
+      <a class="brand" href="#top" aria-label="EnKIUI home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="24" height="24"><path d="M7 20.5C7 12.5 13 7 24 7c0 10.5-5 17-13.5 17-1.5 0-2.8-1.4-3.5-3.5Z" fill="currentColor"/><path d="M6.5 26c3.5-6.5 8.5-11 16-14" stroke="#061412" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg>
+        </span>
+        <span>EnKIUI</span>
+      </a>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Toggle navigation">
+        <span></span><span></span><span></span>
+      </button>
+      <ul class="nav-links" id="nav-links">
+        <li><a href="#features">Features</a></li>
+        <li><a href="#showcase">Screenshots</a></li>
+        <li><a href="#commits">Commits</a></li>
+        <li><a href="#install">Install</a></li>
+        <li><a class="nav-cta" href="https://github.com/nopvi/EnKIUI" target="_blank" rel="noopener">GitHub <span aria-hidden="true">↗</span></a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero container" id="top">
+      <div class="hero-copy reveal">
+        <div class="eyebrow"><span class="dot"></span> Arch Linux · Hyprland 0.57 · Wayland</div>
+        <h1>Forest Mint,<br><span class="gradient-text">rebuilt for Wayland.</span></h1>
+        <p class="hero-lead">
+          <strong>EnKIUI</strong> is a standalone port of the Forest Mint desktop theme to
+          Arch Linux + Hyprland. A full-monitor Cairo HUD, frosted edge rail, green Pokémon
+          companion, theme presets, AI assistant and live terminal sync — without GNOME Shell,
+          without replacing your existing bar, and without <code>sudo</code>.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/nopvi/EnKIUI" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"/></svg>
+            View on GitHub
+          </a>
+          <a class="btn btn-ghost" href="#install">Install guide <span aria-hidden="true">↓</span></a>
+        </div>
+        <ul class="hero-meta" aria-label="Project facts">
+          <li><strong>29</strong> tests passing</li>
+          <li><strong>0</strong> GNOME dependencies</li>
+          <li><strong>4-tab</strong> preferences</li>
+          <li><strong>MIT</strong> licensed</li>
+        </ul>
+      </div>
+
+      <figure class="hero-shot frame reveal" data-lightbox data-caption="EnKIUI live on Arch Linux + Hyprland — full-monitor HUD, frosted rail, synced lyrics, GitHub contributions and Bulbasaur on a green desktop wallpaper.">
+        <div class="frame-bar" aria-hidden="true"><span></span><span></span><span></span><em>EnKIUI · eDP-1 · 1920×1080</em></div>
+        <img src="screenshots/desktop-hud.png" width="1920" height="1080" alt="EnKIUI desktop showing the full-monitor Forest Mint HUD, left rail, Japanese synced lyrics, GitHub contributions grid and green Bulbasaur pet on a green wallpaper." fetchpriority="high">
+        <figcaption>
+          <span class="live-pill"><span class="pulse"></span> Live desktop</span>
+          Full-monitor Cairo HUD · frosted rail · green Pokémon companion
+        </figcaption>
+      </figure>
+
+      <div class="stats reveal" role="list">
+        <div class="stat" role="listitem"><span class="stat-value">HUD</span><span class="stat-label">Cairo + gtk-layer-shell</span></div>
+        <div class="stat" role="listitem"><span class="stat-value">54 px</span><span class="stat-label">frosted rail exclusive zone</span></div>
+        <div class="stat" role="listitem"><span class="stat-value">1–6</span><span class="stat-label">workspace buttons + app icons</span></div>
+        <div class="stat" role="listitem"><span class="stat-value">kitty</span><span class="stat-label">palette + Starship sync</span></div>
+      </div>
+    </section>
+
+    <section class="section container" id="features">
+      <div class="section-head reveal">
+        <p class="kicker">Feature tour</p>
+        <h2>Everything you need on the desktop, drawn where it belongs.</h2>
+        <p>Every GNOME API was replaced with a Wayland-native integration. Widgets are click-through
+          until you need them, and the port stays out of the way of your windows and existing tools.</p>
+      </div>
+
+      <div class="feature-grid">
+        <article class="feature-card reveal">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 20h8M12 18v2M7 9h4M7 12h6M16 9h1M16 12h1"/></svg>
+          </div>
+          <h3>Full-monitor Cairo HUD</h3>
+          <p>Weather, to-do checklist, now playing with seek bar, synced lyrics, focus timer,
+            agenda, system meters, quick notes, GitHub contributions, RSS headlines and an AI card —
+            all painted into one cached scene surface.</p>
+          <ul class="chips"><li>click-through input shape</li><li>bottom layer surface</li><li>partial repaint</li></ul>
+        </article>
+
+        <article class="feature-card reveal">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="3" y="3" width="6" height="18" rx="2"/><path d="M5 7h2M5 11h2M5 15h2M13 6h8M13 11h8M13 16h5"/></svg>
+          </div>
+          <h3>Frosted edge rail</h3>
+          <p>A 54 px TOP-layer rail reserves its own exclusive zone so tiled windows never sit
+            underneath it. Launcher, show-desktop, six numbered workspace buttons, live app icons
+            with running state, quick controls and power menu.</p>
+          <ul class="chips"><li>TOP + BOTTOM anchored</li><li>left or right edge</li><li>focus running windows</li></ul>
+        </article>
+
+        <article class="feature-card reveal">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3c5 0 8 3 8 7-2 3-5 4-8 4s-6-1-8-4c0-4 3-7 8-7Z"/><path d="M12 14v7M8 21h8M9 7l3 2 3-2"/></svg>
+          </div>
+          <h3>Green Pokémon companion</h3>
+          <p>Say hello to <strong>Bulbasaur</strong>: a pixel-art green Pokémon with a big leaf
+            bulb, red eyes, pointed ears and tiny fangs. It roams, dances to music, naps, eats
+            berries, reacts to weather and CPU load, and can be dragged anywhere.</p>
+          <ul class="chips"><li>moods &amp; tricks</li><li>thought bubbles</li><li>fireflies</li></ul>
+        </article>
+
+        <article class="feature-card reveal">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18M3 12h18M5.5 7h13M5.5 17h13"/></svg>
+          </div>
+          <h3>Themes that follow you</h3>
+          <p>Forest Mint, Midnight Cyan, Amber Moss, Sakura Dusk, Monochrome Slate, Auto
+            Wallpaper and custom colour overrides. The active theme is written to kitty and the
+            Starship prompt live, with a <code>SIGUSR1</code> reload for open terminals.</p>
+          <ul class="chips"><li>kitty ANSI palette</li><li>Starship palette</li><li>auto wallpaper</li></ul>
+        </article>
+
+        <article class="feature-card reveal">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="19" cy="17" r="2"/></svg>
+          </div>
+          <h3>Lyrics, media &amp; live data</h3>
+          <p>LRCLIB synced lyrics with search fallback, multi-timestamp parsing and a Hepburn
+            romaji line under Japanese kanji/kana. System meters, Docker, Smart Home, GitHub
+            contributions and RSS run through graceful offline-capable backends.</p>
+          <ul class="chips"><li>pykakasi romaji</li><li>playerctl + MPRIS</li><li>Open-Meteo</li></ul>
+        </article>
+
+        <article class="feature-card reveal">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+          </div>
+          <h3>Preferences, CLI &amp; IPC</h3>
+          <p>Four floating GTK 3 tabs for general, widgets, pet and integrations. Save &amp; Apply
+            reloads the daemon live. Every widget and action is also scriptable through the
+            <code>forest-mint</code> CLI and a newline-terminated Unix socket.</p>
+          <ul class="chips"><li>4-tab prefs</li><li>10 feature commits</li><li>scriptable IPC</li></ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="section container" id="showcase">
+      <div class="section-head reveal">
+        <p class="kicker">Screenshot gallery</p>
+        <h2>See it running.</h2>
+        <p>Real captures from a live 1920×1080 Hyprland session — no mockups. Click any image to
+          zoom in.</p>
+      </div>
+
+      <div class="gallery-grid">
+        <figure class="shot-card reveal" data-lightbox data-caption="Full desktop — Forest Mint HUD, rail, synced lyrics, GitHub contributions and Bulbasaur.">
+          <img src="screenshots/desktop-hud.png" width="1920" height="1080" loading="lazy" alt="Full EnKIUI desktop screenshot">
+          <figcaption><span>01</span> Full desktop &amp; HUD</figcaption>
+        </figure>
+        <figure class="shot-card reveal" data-lightbox data-caption="Control hub — brightness, media playback, Docker containers, Smart Home and settings.">
+          <img src="screenshots/control-hub.png" width="1920" height="1080" loading="lazy" alt="EnKIUI control hub panel open over the desktop">
+          <figcaption><span>02</span> Control hub</figcaption>
+        </figure>
+        <figure class="shot-card reveal" data-lightbox data-caption="Preferences — General, Widgets, Moss/pet and AI &amp; Integrations tabs.">
+          <img src="screenshots/preferences.png" width="1920" height="1080" loading="lazy" alt="Forest Mint Preferences window with General tab open">
+          <figcaption><span>03</span> Preferences window</figcaption>
+        </figure>
+        <figure class="shot-card reveal" data-lightbox data-caption="Terminal sync — kitty palette and Starship prompt follow the active Forest Mint theme.">
+          <img src="screenshots/terminal-sync.png" width="1920" height="1080" loading="lazy" alt="kitty terminal with dark green background and mint Starship prompt">
+          <figcaption><span>04</span> kitty + Starship theme sync</figcaption>
+        </figure>
+      </div>
+
+      <div class="closeup-grid">
+        <figure class="shot-card tall reveal" data-lightbox data-caption="Rail — workspace buttons 1–6 with active workspace highlight above running app icons.">
+          <img src="screenshots/rail-workspaces.png" width="336" height="936" loading="lazy" alt="Frosted rail close-up showing workspace buttons 1 to 6 and running Chrome, Spotify and terminal icons">
+          <figcaption><span>Rail</span> Workspaces 1–6 + apps</figcaption>
+        </figure>
+        <figure class="shot-card reveal" data-lightbox data-caption="Japanese synced lyrics with a Hepburn romaji line, now playing and focus timer.">
+          <img src="screenshots/hud-lyrics.png" width="635" height="315" loading="lazy" alt="Synced Japanese lyrics with romaji line above now playing and focus timer">
+          <figcaption><span>Lyrics</span> Japanese + romaji</figcaption>
+        </figure>
+        <figure class="shot-card reveal" data-lightbox data-caption="GitHub contributions grid for nopvi — 246 contributions, 12-day streak, 25 public repos — plus tech news.">
+          <img src="screenshots/hud-github.png" width="416" height="416" loading="lazy" alt="GitHub contributions grid showing 246 contributions and 12-day best streak">
+          <figcaption><span>Widgets</span> GitHub + RSS</figcaption>
+        </figure>
+        <figure class="shot-card reveal" data-lightbox data-caption="Bulbasaur — the green Pokémon desktop pet, living on the wallpaper.">
+          <img src="screenshots/pet-bulbasaur.png" width="600" height="525" loading="lazy" alt="Bulbasaur green Pokémon pixel-art pet on the live desktop wallpaper">
+          <figcaption><span>Pet</span> Bulbasaur</figcaption>
+        </figure>
+        <figure class="shot-card wide reveal" data-lightbox data-caption="Clock — compact centred time and date at the top of the HUD.">
+          <img src="screenshots/hud-clock.png" width="780" height="230" loading="lazy" alt="Compact clock showing 00:37 and Thursday 24 December">
+          <figcaption><span>Clock</span> Smaller &amp; higher</figcaption>
+        </figure>
+        <figure class="shot-card reveal" data-lightbox data-caption="Bundled Forest Mint wallpaper, applied by forest-mint wallpaper.">
+          <img src="screenshots/forest-wallpaper.png" width="1280" height="720" loading="lazy" alt="Bundled Forest Mint green wallpaper">
+          <figcaption><span>Wallpaper</span> Bundled default</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section container" id="commits">
+      <div class="section-head reveal">
+        <p class="kicker">Build log</p>
+        <h2>One feature per commit, with its screenshot.</h2>
+        <p>Every feature commit links its own live screenshot in <code>docs/screenshots/</code>.
+          Follow the history from the initial port to Bulbasaur.</p>
+      </div>
+
+      <ol class="timeline">
+        <li class="commit reveal">
+          <div class="commit-thumb"><img src="screenshots/desktop-hud.png" loading="lazy" alt=""></div>
+          <div class="commit-body">
+            <div class="commit-meta"><code>3616ef1</code><span>Foundation</span></div>
+            <h3>Forest Mint HUD + rail: Arch Linux + Hyprland port</h3>
+            <p>Full-monitor Cairo HUD, frosted rail, GTK 3 preferences, IPC daemon, themes, AI assistant, Docker and Smart Home panels.</p>
+          </div>
+          <a class="commit-link" href="https://github.com/nopvi/EnKIUI/commit/3616ef1" target="_blank" rel="noopener">Commit ↗</a>
+        </li>
+        <li class="commit reveal">
+          <div class="commit-thumb"><img src="screenshots/rail.png" loading="lazy" alt=""></div>
+          <div class="commit-body">
+            <div class="commit-meta"><code>bcadee0</code><span>Rail</span></div>
+            <h3>rail: reserve side exclusive zone with TOP+BOTTOM anchors</h3>
+            <p>The rail claims a 54 px edge strip so tiled windows start beside it instead of underneath it.</p>
+          </div>
+          <a class="commit-link" href="https://github.com/nopvi/EnKIUI/commit/bcadee0" target="_blank" rel="noopener">Commit ↗</a>
+        </li>
+        <li class="commit reveal">
+          <div class="commit-thumb"><img src="screenshots/rail-apps.png" loading="lazy" alt=""></div>
+          <div class="commit-body">
+            <div class="commit-meta"><code>8df4471</code><span>Rail</span></div>
+            <h3>rail: show running-app icons and active workspace state</h3>
+            <p>Running windows appear as app icons; clicking one focuses that window. The active workspace is highlighted in the rail.</p>
+          </div>
+          <a class="commit-link" href="https://github.com/nopvi/EnKIUI/commit/8df4471" target="_blank" rel="noopener">Commit ↗</a>
+        </li>
+        <li class="commit reveal">
+          <div class="commit-thumb"><img src="screenshots/forest-wallpaper.png" loading="lazy" alt=""></div>
+          <div class="commit-body">
+            <div class="commit-meta"><code>b52b0ae</code><span>Wallpaper</span></div>
+            <h3>wallpaper: bundle new Forest Mint default and add wallpaper CLI</h3>
+            <p>A new bundled wallpaper, center-cropped through awww/swww, plus <code>forest-mint wallpaper [path]</code>.</p>
+          </div>
+          <a class="commit-link" href="https://github.com/nopvi/EnKIUI/commit/b52b0ae" target="_blank" rel="noopener">Commit ↗</a>
+        </li>
+        <li class="commit reveal">
+          <div class="commit-thumb"><img src="screenshots/rail-workspaces.png" loading="lazy" alt=""></div>
+          <div class="commit-body">
+            <div class="commit-meta"><code>a2b9658</code><span>Rail</span></div>
+            <h3>rail: numbered workspace buttons 1–6 above app icons</h3>
+            <p>Fixed numbered workspace buttons with tooltips, window counts and mint accent fill for the active workspace.</p>
+          </div>
+          <a class="commit-link" href="https://github.com/nopvi/EnKIUI/commit/a2b9658" target="_blank" rel="noopener">Commit ↗</a>
+        </li>
+        <li class="commit reveal">
+          <div class="commit-thumb"><img src="screenshots/hud-lyrics.png" loading="lazy" alt=""></div>
+          <div class="commit-body">
+            <div class="commit-meta"><code>97d5b3d</code><span>Media</span></div>
+            <h3>lyrics: Japanese font support, LRCLIB search fallback, kanji-to-romaji line</h3>
+            <p>Japanese glyph support, smarter LRCLIB search and a Hepburn romaji line under the current Japanese lyric using pykakasi.</p>
+          </div>
+          <a class="commit-link" href="https://github.com/nopvi/EnKIUI/commit/97d5b3d" target="_blank" rel="noopener">Commit ↗</a>
+        </li>
+        <li class="commit reveal">
+          <div class="commit-thumb"><img src="screenshots/terminal-sync.png" loading="lazy" alt=""></div>
+          <div class="commit-body">
+            <div class="commit-meta"><code>ff030cd</code><span>Theming</span></div>
+            <h3>terminal: sync kitty palette and Starship prompt with Forest Mint theme</h3>
+            <p>The daemon writes a generated kitty palette, reloads open kitty windows with SIGUSR1 and updates the Starship palette in place.</p>
+          </div>
+          <a class="commit-link" href="https://github.com/nopvi/EnKIUI/commit/ff030cd" target="_blank" rel="noopener">Commit ↗</a>
+        </li>
+        <li class="commit reveal">
+          <div class="commit-thumb"><img src="screenshots/hud-github.png" loading="lazy" alt=""></div>
+          <div class="commit-body">
+            <div class="commit-meta"><code>a644604</code><span>Widgets</span></div>
+            <h3>config: point GitHub contributions widget to nopvi</h3>
+            <p>The contributions widget now defaults to the project's GitHub account and shows the live contribution grid.</p>
+          </div>
+          <a class="commit-link" href="https://github.com/nopvi/EnKIUI/commit/a644604" target="_blank" rel="noopener">Commit ↗</a>
+        </li>
+        <li class="commit reveal">
+          <div class="commit-thumb"><img src="screenshots/hud-clock.png" loading="lazy" alt=""></div>
+          <div class="commit-body">
+            <div class="commit-meta"><code>2cdcfd3</code><span>HUD</span></div>
+            <h3>hud: make the clock smaller and move it higher</h3>
+            <p>The centre clock drops from 184 px to 128 px and moves up with its date for a cleaner top margin.</p>
+          </div>
+          <a class="commit-link" href="https://github.com/nopvi/EnKIUI/commit/2cdcfd3" target="_blank" rel="noopener">Commit ↗</a>
+        </li>
+        <li class="commit reveal">
+          <div class="commit-thumb"><img src="screenshots/pet-bulbasaur.png" loading="lazy" alt=""></div>
+          <div class="commit-body">
+            <div class="commit-meta"><code>8596926</code><span>Pet</span></div>
+            <h3>pet: replace Moss with green Pokémon Bulbasaur</h3>
+            <p>A pixel-art Bulbasaur with leaf bulb, red eyes, pointed ears and fangs, with its own green skin and full mood animations.</p>
+          </div>
+          <a class="commit-link" href="https://github.com/nopvi/EnKIUI/commit/8596926" target="_blank" rel="noopener">Commit ↗</a>
+        </li>
+      </ol>
+    </section>
+
+    <section class="section container" id="install">
+      <div class="section-head reveal">
+        <p class="kicker">Get started</p>
+        <h2>Install under your home directory.</h2>
+        <p>The installer never calls <code>sudo</code>, never touches other bars and uses
+          marker-guarded includes so uninstalling leaves your configs intact.</p>
+      </div>
+
+      <div class="install-grid">
+        <div class="code-card reveal">
+          <div class="code-head"><span>Arch Linux · quick start</span><button type="button" class="copy-btn" data-copy="#install-code">Copy</button></div>
+          <pre id="install-code"><code><span class="c"># 1. Required packages</span>
+sudo pacman -S --needed python python-gobject gtk3 \
+  gtk-layer-shell python-cairo python-pillow
+
+<span class="c"># 2. Clone and install (user-level, no sudo)</span>
+git clone https://github.com/nopvi/EnKIUI.git
+cd EnKIUI
+./install.sh
+
+<span class="c"># 3. Start the daemon now</span>
+~/.local/bin/forest-mint --daemon &amp;
+
+<span class="c"># 4. When ready, load the Hyprland fragment</span>
+hyprctl reload</code></pre>
+        </div>
+
+        <div class="install-notes reveal">
+          <div class="note">
+            <span class="note-icon" aria-hidden="true">✦</span>
+            <div><h3>Coexists with your setup</h3><p>Works alongside waybar, swaync, awww and your existing Hyprland config. Only marker-guarded includes are added.</p></div>
+          </div>
+          <div class="note">
+            <span class="note-icon" aria-hidden="true">⌘</span>
+            <div><h3>Lua + legacy Hyprland</h3><p>Targets Hyprland 0.57 Lua configs with a legacy fallback for older configs. Tested on a 1920×1080 eDP-1 display.</p></div>
+          </div>
+          <div class="note">
+            <span class="note-icon" aria-hidden="true">↺</span>
+            <div><h3>Reversible by default</h3><p><code>forest-mint-uninstall</code> removes installed files and include blocks while keeping your config.</p></div>
+          </div>
+          <div class="note">
+            <span class="note-icon" aria-hidden="true">❯</span>
+            <div><h3>Optional tools degrade gracefully</h3><p>kitty, Starship, playerctl, wpctl, nmcli, bluetoothctl, swaync, docker, grim and curl are used when present.</p></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <a class="brand" href="#top">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="22" height="22"><path d="M7 20.5C7 12.5 13 7 24 7c0 10.5-5 17-13.5 17-1.5 0-2.8-1.4-3.5-3.5Z" fill="currentColor"/><path d="M6.5 26c3.5-6.5 8.5-11 16-14" stroke="#061412" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg>
+          </span>
+          <span>EnKIUI</span>
+        </a>
+        <p>Forest Mint desktop UI for Arch Linux + Hyprland.</p>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/nopvi/EnKIUI" target="_blank" rel="noopener">GitHub repository</a>
+        <a href="https://github.com/nopvi/EnKIUI/blob/main/README.md" target="_blank" rel="noopener">README</a>
+        <a href="https://github.com/nopvi/EnKIUI/commits/main" target="_blank" rel="noopener">Commit history</a>
+        <a href="https://github.com/chetanupare/ubuntu-forest-mint-theme" target="_blank" rel="noopener">Original Forest Mint</a>
+      </div>
+      <p class="footer-note">Original design and feature set by <a href="https://github.com/chetanupare/ubuntu-forest-mint-theme" target="_blank" rel="noopener">chetanupare/ubuntu-forest-mint-theme</a>. Arch Linux + Hyprland port under the MIT license.</p>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" id="lightbox" aria-label="Screenshot preview">
+    <button class="lightbox-close" type="button" aria-label="Close preview">×</button>
+    <img id="lightbox-img" src="" alt="">
+    <p id="lightbox-caption"></p>
+  </dialog>
+
+  <script src="site.js"></script>
+</body>
+</html>
