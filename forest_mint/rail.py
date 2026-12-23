@@ -431,7 +431,7 @@ class RailWindow(Gtk.Window):
                               (lambda addr=c.get("address"): self.app.focus_client(addr)), c.get("title") or c.get("class") or "")
             btn.set_halign(Gtk.Align.CENTER)
             self.apps_box.pack_start(btn, False, False, 0)
-            btn.show()
+            btn.show_all()  # show the icon too (added after rail.show_all())
 
     def refresh_theme(self):
         try:

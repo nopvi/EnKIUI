@@ -257,6 +257,7 @@ class HyprlandTests(unittest.TestCase):
         self.assertTrue(mons[0]["focused"])
         self.assertEqual(mons[0]["reserved"], [0, 58, 0, 0])
         self.assertEqual(mons[1]["reserved"], [0, 0, 0, 0])
+        self.assertEqual(mons[0]["active_workspace"], 0)
         self.assertEqual(mons[1]["x"], 1920)
 
     def test_lua_dispatch_translation(self):

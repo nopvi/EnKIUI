@@ -63,6 +63,7 @@ def get_monitors():
                     "scale": float(m.get("scale") or 1.0),
                     "focused": bool(m.get("focused")),
                     "disabled": bool(m.get("disabled")),
+                    "active_workspace": int(((m.get("activeWorkspace") or {}).get("id")) or 0),
                     # Hyprland reports reserved exclusive zones in logical px as
                     # [left, top, right, bottom].  Used by the rail to fit under
                     # an existing top bar instead of running off-screen.
@@ -160,11 +161,13 @@ def get_state():
     active_addr = active.get("address", "")
     for c in clients:
         c["active"] = bool(active_addr and c["address"] == active_addr)
+    focused_mon = next((m for m in monitors if m.get("focused")), monitors[0] if monitors else {})
     return {
         "monitors": monitors,
         "clients": clients,
         "workspaces": workspaces,
         "active": active,
+        "active_workspace": int(focused_mon.get("active_workspace") or 0),
     }
 
 
