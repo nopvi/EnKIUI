@@ -416,16 +416,6 @@ window.fm-transparent, window.fm-transparent:backdrop {{
     min-width: 0;
     min-height: 0;
 }}
-.fm-rail-launcher {{
-    min-width: {px(36)};
-    min-height: {px(36)};
-    border-radius: 99px;
-    background-color: {t['accent']};
-    color: {t['accent_fg']};
-    border: none;
-    padding: 0;
-}}
-.fm-rail-launcher:hover {{ background-color: {t['accent_soft']}; color: {t['accent_fg']}; }}
 .fm-rail-apps {{
     min-width: {px(36)};
     min-height: {px(36)};

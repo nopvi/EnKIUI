@@ -200,6 +200,7 @@ class ThemeTests(unittest.TestCase):
                     self.fail(f"CSS for {key} @ {ui_scale} failed to load: {exc}")
                 self.assertEqual(errors, [], f"{key} @ {ui_scale}: {errors}")
                 self.assertEqual(css.count("{"), css.count("}"), f"unbalanced braces for {key}")
+                self.assertNotIn(".fm-rail-launcher", css)
 
     def test_moss_config_resolution(self):
         from forest_mint.themes import resolve_moss_config
@@ -532,6 +533,16 @@ class MossTests(unittest.TestCase):
                                   "wake", "yawn", "berry", "worried", "cry", "shy", "land", "thinking",
                                   "approach", "carry", "flip", "peekaboo", "nap"})
         self.assertIsNotNone(moss.mood)
+
+
+class RailLauncherTests(unittest.TestCase):
+    def test_top_launcher_removed(self):
+        rail_src = (ROOT / "forest_mint" / "rail.py").read_text(encoding="utf-8")
+        themes_src = (ROOT / "forest_mint" / "themes.py").read_text(encoding="utf-8")
+        # The top circular launcher button was removed; the bottom app drawer stays.
+        self.assertNotIn('make_button("launcher"', rail_src)
+        self.assertNotIn(".fm-rail-launcher", themes_src)
+        self.assertIn("App drawer", rail_src)
 
 
 class IPCTests(unittest.TestCase):

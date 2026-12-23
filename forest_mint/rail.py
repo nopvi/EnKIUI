@@ -1,7 +1,7 @@
 """Vertical frosted-glass rail on the left (or right) monitor edge.
 
 GTK3 + gtk-layer-shell replacement for the GNOME Shell chrome rail in
-``rail.js``: launcher, show-desktop, Hyprland workspaces, running window
+``rail.js``: show-desktop, Hyprland workspaces, running window
 switcher, rotated OS label, compact date/time, AI mic, volume (click + scroll
 popover), Wi-Fi popover, Bluetooth toggle, battery, preferences, control hub,
 power menu and app drawer.
@@ -124,12 +124,7 @@ class RailWindow(Gtk.Window):
             getattr(inner, f"set_margin_{side}")(4 if side in ("top", "bottom") else 4)
         root.pack_start(inner, True, True, 0)
 
-        # Launcher + show desktop
-        launcher = make_button("launcher", 18, ("fm-rail-launcher",),
-                               self.app.launch_launcher, "App launcher")
-        launcher.set_halign(Gtk.Align.CENTER)
-        inner.pack_start(launcher, False, False, 0)
-
+        # Show desktop
         self.show_desktop_btn = make_button("show_desktop", 17, ("fm-rail-btn",),
                                             self.app.toggle_show_desktop, "Show desktop")
         self.show_desktop_btn.set_halign(Gtk.Align.CENTER)

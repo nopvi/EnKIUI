@@ -69,7 +69,7 @@ Optional tools (features degrade gracefully when missing):
 | `swaync` (`swaync-client`) | notification list / do-not-disturb / clear |
 | `libcanberra` | focus-timer chime |
 | `ffmpeg` | voice-note / TTS recording (AI assistant) |
-| `wofi`, `rofi` or `fuzzel` | application launcher button in the rail |
+| `wofi`, `rofi` or `fuzzel` | app drawer button at the bottom of the rail |
 | `inter-font` | HUD typography (falls back to the default sans font) |
 | `curl`, `docker`, `grim`/`slurp` | optional integrations / screenshots |
 | `python-pykakasi` | kanji/kana → Hepburn romaji line under Japanese synced lyrics |
@@ -151,10 +151,10 @@ The uninstaller stops the daemon, removes only files installed by `install.sh`, 
   ears and fangs, plus moods, roaming, tricks, thought bubbles and fireflies. Left click
   pets/wakes, double-click feeds a berry, right-click opens the pet menu, drag to move it
   around (it docks by default). Other species remain available in preferences.
-- **Side rail**: launcher, show desktop, numbered workspace buttons **1–6** above the
-  running-window app icons, rotated label, date/time, quick controls (mic, volume, Wi-Fi,
-  Bluetooth, battery), preferences, hub, power and app drawer. Clicking a number switches
-  workspace; clicking an app icon focuses that window.
+- **Side rail**: show desktop, numbered workspace buttons **1–6** above the running-window
+  app icons, rotated label, date/time, quick controls (mic, volume, Wi-Fi, Bluetooth,
+  battery), preferences, hub, power and app drawer. Clicking a number switches workspace;
+  clicking an app icon focuses that window.
 
 Every HUD widget that accepts clicks is click-through elsewhere: the layer surface uses an
 input shape limited to interactive regions and Moss, so window clicks pass straight to the
@@ -162,12 +162,12 @@ desktop.
 
 ### Rail (left or right edge)
 
-Launcher, show desktop (toggles an empty special workspace), numbered workspace buttons
-**1–6** above the running window icons, vertical label (click → control hub), compact date/time, AI mic, volume
-(click popover, scroll to adjust), Wi-Fi popover, Bluetooth toggle, battery, preferences, control
-hub, power menu and app drawer. Switch the edge in preferences or with
-`rail_position: "right"`; the rail reserves a 54 px exclusive zone so tiled windows never sit
-under it.
+Show desktop (toggles an empty special workspace), numbered workspace buttons **1–6** above
+the running window icons, vertical label (click → control hub), compact date/time, AI mic,
+volume (click popover, scroll to adjust), Wi-Fi popover, Bluetooth toggle, battery,
+preferences, control hub (the three-dot button), power menu and app drawer. Switch the edge in
+preferences or with `rail_position: "right"`; the rail reserves a 54 px exclusive zone so
+tiled windows never sit under it.
 
 ### Keybinds (installed fragment)
 
