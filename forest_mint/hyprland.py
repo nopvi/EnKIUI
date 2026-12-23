@@ -425,6 +425,43 @@ def open_terminal(workdir=None):
 
 
 # ------------------------------------------------------------------ wallpaper
+def default_wallpaper_path():
+    """Path of the bundled Forest Mint default wallpaper ("" if missing)."""
+    path = ROOT_DIR / "assets" / "forest-wallpaper.png"
+    return str(path) if path.is_file() else ""
+
+
+def apply_wallpaper(path=None, transition=True):
+    """Set the wallpaper through awww/swww.
+
+    ``path`` may be a file path, or None / "" / "default" for the bundled
+    Forest Mint wallpaper.  Returns the applied path, or None on failure.
+    """
+    raw = str(path or "").strip()
+    if raw in ("", "default", "--default"):
+        target = default_wallpaper_path()
+    else:
+        target = os.path.expanduser(raw)
+    if not target or not os.path.isfile(target):
+        return None
+    exe = shutil.which("awww") or shutil.which("swww")
+    if not exe:
+        return None
+    cmd = [exe, "img", target, "--resize", "crop", "--crop-gravity", "center"]
+    if transition:
+        cmd += [
+            "--transition-type", "grow",
+            "--transition-pos", "0.5,0.52",
+            "--transition-duration", "1.2",
+            "--transition-fps", "60",
+        ]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=8.0)
+    except Exception:
+        return None
+    return target if res.returncode == 0 else None
+
+
 def detect_wallpaper_path(cfg=None):
     """Best-effort detection of the active wallpaper (awww/swww/hyprpaper).
 

@@ -459,6 +459,29 @@ class InstallerTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.fake_home, ignore_errors=True)
 
+    def test_wallpaper_cli_uses_fake_awww(self):
+        fake_bin = self.fake_home / "fakebin"
+        fake_bin.mkdir()
+        log = self.fake_home / "awww.log"
+        fake_awww = fake_bin / "awww"
+        fake_awww.write_text(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"" + str(log) + "\"\nexit 0\n",
+            encoding="utf-8",
+        )
+        fake_awww.chmod(0o755)
+        env = dict(self.env)
+        env["PATH"] = str(fake_bin) + os.pathsep + env.get("PATH", "")
+        res = subprocess.run([str(ROOT / "bin" / "forest-mint"), "wallpaper"], env=env,
+                             capture_output=True, text=True, timeout=30)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        called = log.read_text(encoding="utf-8")
+        self.assertIn("img", called)
+        self.assertIn("forest-wallpaper.png", called)
+        self.assertIn("crop", called)
+        res_bad = subprocess.run([str(ROOT / "bin" / "forest-mint"), "wallpaper", "/nope/missing.png"],
+                                 env=env, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(res_bad.returncode, 0)
+
     def test_install_idempotent_and_uninstall(self):
         res = subprocess.run([str(ROOT / "install.sh"), "--skip-checks"], env=self.env,
                              capture_output=True, text=True, timeout=60)

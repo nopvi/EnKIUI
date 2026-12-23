@@ -1954,7 +1954,23 @@ class ForestMintApp:
         self._timers.append(sid)
         return sid
 
+    def _ensure_default_wallpaper(self):
+        """Apply the bundled wallpaper only when none is active/configured."""
+        if self._quitting:
+            return False
+        try:
+            if not hyprland.detect_wallpaper_path(self.cfg):
+                target = hyprland.default_wallpaper_path()
+                if target:
+                    hyprland.apply_wallpaper(target)
+        except Exception:
+            pass
+        return False
+
     def _start_services(self):
+        # One-shot: give awww/swww a moment to come up, then fall back to the
+        # bundled Forest Mint wallpaper if the session has no wallpaper yet.
+        GLib.timeout_add(1500, self._ensure_default_wallpaper)
         ri = self.cfg.get("refresh_intervals") if isinstance(self.cfg.get("refresh_intervals"), dict) else {}
         clock_sec = max(1, _to_int(ri.get("clock_sec"), 1))
         live_sec = max(1, _to_int(ri.get("system_sec") or ri.get("mpris_sec") or 2, 2))
@@ -2358,6 +2374,7 @@ def _print_commands():
         "  forest-mint focus <toggle|reset|mode>\n"
         "  forest-mint reload             reload config.json + theme\n"
         "  forest-mint prefs              open the preferences window\n"
+        "  forest-mint wallpaper [path]   set wallpaper (default: bundled Forest Mint wallpaper)\n"
         "  forest-mint toast <text>       show a HUD toast\n"
         "  forest-mint stop               stop the running daemon\n"
         "  forest-mint --ipc <command>    send any raw IPC command\n"
@@ -2374,6 +2391,18 @@ def main(argv=None):
         return 0
     if args.list_commands:
         _print_commands()
+        return 0
+
+    # Local-only command: does not need the daemon (usable from autostart too).
+    if (args.command or "").strip().lower() == "wallpaper":
+        from . import hyprland as _hyprland
+        arg = args.rest[0] if args.rest else ""
+        applied = _hyprland.apply_wallpaper(arg or None)
+        if not applied:
+            print("forest-mint: could not set wallpaper (check path and that awww/swww is running)",
+                  file=sys.stderr)
+            return 1
+        print(applied)
         return 0
 
     try:

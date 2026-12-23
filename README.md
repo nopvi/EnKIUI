@@ -168,11 +168,23 @@ forest-mint moss <action>        # status, walk, run, hop, dance, flip, berry, p
 forest-mint toast "Build done"   # HUD toast
 forest-mint reload               # re-read config.json and rebuild theme/HUD
 forest-mint prefs                # open the preferences window
+forest-mint wallpaper            # set the bundled default Forest Mint wallpaper
+forest-mint wallpaper path.png   # set any image via awww/swww (crop to fill)
 forest-mint stop                 # stop the daemon
 forest-mint --ipc <command>      # raw IPC command
 ```
 
 `forest-mint-moss <action>` is a shortcut for `forest-mint moss <action>`.
+
+### Wallpaper
+
+The bundled default wallpaper lives at `assets/forest-wallpaper.png` (installed to
+`~/.local/share/forest-mint-hyprland/assets/forest-wallpaper.png`). `forest-mint wallpaper`
+applies it through `awww` (or `swww`) with a smooth transition, cropping it to fill each
+monitor; `forest-mint wallpaper /path/to/image.png` applies another image. The daemon also
+applies the bundled default once at startup **only when no wallpaper is active**, so an
+existing or user-chosen wallpaper is never overwritten. The **Auto Wallpaper** theme reads
+the currently displayed wallpaper (via `awww`/`swww` or `hyprpaper`) for its palette.
 
 ### Preferences window
 
