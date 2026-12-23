@@ -511,7 +511,7 @@ class HudWindow(Gtk.Window):
         cfg = self._cfg()
         now = time.localtime()
         x0, w = lay["center_x0"], lay["center_w"]
-        y = round(112 * s)
+        y = round(60 * s)
         date_str = f"{DAYS_EN[(now.tm_wday + 1) % 7]} {now.tm_mday} {MONTHS_EN[now.tm_mon - 1]}"
         draw_text(cr, date_str, x0 + w / 2.0, y, 21 * s, t["text"], weight=600,
                   align="center", shadow=True, family="Inter")
@@ -521,9 +521,9 @@ class HudWindow(Gtk.Window):
         else:
             h12 = now.tm_hour % 12 or 12
             clock_str = f"{h12}:{now.tm_min:02d}" + (" AM" if now.tm_hour < 12 else " PM")
-        cy = y + round(24 * s)
-        draw_text(cr, clock_str, x0 + w / 2.0, cy, 184 * s, t["accent_soft"], weight=900,
-                  align="center", spacing=-5.0 * s, shadow=True, family="Inter")
+        cy = y + round(22 * s)
+        draw_text(cr, clock_str, x0 + w / 2.0, cy, 128 * s, t["accent_soft"], weight=900,
+                  align="center", spacing=-3.5 * s, shadow=True, family="Inter")
 
     def _paint_upper_left(self, cr, x, y, w):
         s = self.s
