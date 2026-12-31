@@ -24,6 +24,7 @@ gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell, Pango, PangoCairo  # noqa: E402
 
 from . import hyprland  # noqa: E402
+from .config import normalize_rail_position  # noqa: E402
 from .themes import hex_to_rgb  # noqa: E402
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
@@ -229,15 +230,18 @@ class HudWindow(Gtk.Window):
         GtkLayerShell.set_layer(self, GtkLayerShell.Layer.BOTTOM)
         GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
         GtkLayerShell.set_exclusive_zone(self, 0)
-        # Anchor to the bottom and to the side opposite the rail.  Anchoring
-        # to edges that carry exclusive zones (the rail's strip, waybar's top
-        # bar) would shrink/offset the surface, clipping the HUD.  Anchoring
-        # bottom + opposite side keeps the full-monitor surface at (0, 0).
-        rail_right = str(self._cfg().get("rail_position") or "left").lower() == "right"
-        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, True)
-        if rail_right:
+        # Anchor away from the edge carrying the panel/taskbar exclusive zone so
+        # the full-monitor HUD surface is not shrunk or offset (which would clip
+        # the widgets).  The opposite corner keeps it at (0, 0).
+        pos = normalize_rail_position(self._cfg().get("rail_position"))
+        if pos == "bottom":
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.TOP, True)
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.RIGHT, True)
+        elif pos == "right":
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, True)
             GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.LEFT, True)
-        else:
+        else:  # left rail or top panel -> anchor bottom (and right for left/top)
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, True)
             GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.RIGHT, True)
         if self.monitor is not None:
             try:
@@ -275,42 +279,52 @@ class HudWindow(Gtk.Window):
     def _layout(self):
         s = self.s
         W, H = self.W, self.H
-        rail_right = str(self._cfg().get("rail_position") or "left").lower() == "right"
+        pos = normalize_rail_position(self._cfg().get("rail_position"))
         rail_w = int(getattr(self.app, "rail_w", round(54 * s)) or round(54 * s))
-        if rail_right:
-            margin_l, margin_r = round(36 * s), rail_w + round(40 * s)
+        vertical = pos in ("left", "right")
+        if vertical:
+            if pos == "right":
+                margin_l, margin_r = round(36 * s), rail_w + round(40 * s)
+            else:
+                margin_l, margin_r = rail_w + round(40 * s), round(36 * s)
+            top_offset = bottom_offset = 0
         else:
-            margin_l, margin_r = rail_w + round(40 * s), round(36 * s)
+            margin_l = margin_r = round(36 * s)
+            top_offset = rail_w if pos == "top" else 0
+            bottom_offset = rail_w if pos == "bottom" else 0
         left_x = margin_l
         col_w = round(320 * s)
         right_w = round(360 * s)
         right_x = W - margin_r - right_w
         center_w = round(720 * s)
-        center_x0 = rail_w + (W - rail_w - center_w) / 2.0
-        lower_left_y = max(round(H * 0.48), H - round(310 * s))
-        lower_right_y = max(round(H * 0.45), H - round(455 * s))
+        if vertical:
+            center_x0 = rail_w + (W - rail_w - center_w) / 2.0
+        else:
+            center_x0 = (W - center_w) / 2.0
+        lower_left_y = max(round(H * 0.48), H - bottom_offset - round(310 * s))
+        lower_right_y = max(round(H * 0.45), H - bottom_offset - round(455 * s))
         return {
-            "rail_w": rail_w, "rail_right": rail_right,
+            "rail_w": rail_w, "rail_right": pos == "right", "rail_position": pos,
+            "vertical": vertical, "top_offset": top_offset, "bottom_offset": bottom_offset,
             "left_x": left_x, "col_w": col_w, "right_x": right_x, "right_w": right_w,
             "center_x0": center_x0, "center_w": center_w,
             "lower_left_y": lower_left_y, "lower_right_y": lower_right_y,
-            "top_y": round(44 * s),
+            "top_y": top_offset + round(44 * s),
+            "clock_y": top_offset + round(60 * s),
         }
 
     def _ai_rect(self):
         s = self.s
         lay = self._layout()
-        rail_w = lay["rail_w"]
         w = round(480 * s)
         h = round(104 * s)
-        cx = rail_w + (self.W - rail_w) / 2.0
-        return cx - w / 2.0, self.H - round(190 * s), w, h
+        cx = lay["center_x0"] + lay["center_w"] / 2.0
+        y = self.H - lay["bottom_offset"] - round(190 * s)
+        return cx - w / 2.0, y, w, h
 
     def _moss_area(self):
         s = self.s
         W, H = self.W, self.H
-        cfg = self._cfg()
-        rail_right = str(cfg.get("rail_position") or "left").lower() == "right"
         if getattr(self.app, "moss_docked", True):
             ax, ay, aw, ah = self._ai_rect()
             bw = 156.0 * s
@@ -320,13 +334,17 @@ class HudWindow(Gtk.Window):
             x0 = max(4.0, min(W - bw - 4.0, x0))
             y0 = max(4.0, min(H - bh - 4.0, y0))
             return (x0, y0, bw, bh)
-        rail_w = int(getattr(self.app, "rail_w", round(54 * s)) or round(54 * s))
-        if rail_right:
+        lay = self._layout()
+        rail_w = lay["rail_w"]
+        if lay["vertical"] and lay["rail_right"]:
             x0, x1 = round(60 * s), W - rail_w - round(80 * s)
-        else:
+        elif lay["vertical"]:
             x0, x1 = rail_w + round(80 * s), W - round(80 * s)
-        y0 = round(H * 0.30)
-        return (x0, y0, max(240.0, x1 - x0), max(180.0, H - y0 - round(170 * s)))
+        else:
+            x0, x1 = round(60 * s), W - round(60 * s)
+        y0 = lay["top_offset"] + round(H * 0.30)
+        return (x0, y0, max(240.0, x1 - x0),
+                max(180.0, H - lay["bottom_offset"] - y0 - round(170 * s)))
 
     def refresh_moss_area(self):
         moss = getattr(self.app, "moss", None)
@@ -490,12 +508,13 @@ class HudWindow(Gtk.Window):
     def _paint_widgets(self, cr):
         self._paint_clock(cr)
         lay = self._layout()
+        top_y = lay["top_y"]
         if self._widget_on("weather") or self._widget_on("todos"):
-            self._paint_upper_left(cr, lay["left_x"], round(44 * self.s), round(320 * self.s))
+            self._paint_upper_left(cr, lay["left_x"], top_y, round(320 * self.s))
         if self._widget_on("music") or self._widget_on("lyrics") or self._widget_on("focus"):
             self._paint_lower_left(cr, lay["left_x"], lay["lower_left_y"], round(330 * self.s))
         if self._widget_on("notifications") or self._widget_on("agenda") or self._widget_on("system"):
-            self._paint_upper_right(cr, lay["right_x"], round(44 * self.s), lay["right_w"])
+            self._paint_upper_right(cr, lay["right_x"], top_y, lay["right_w"])
         if self._widget_on("notes") or self._widget_on("github") or self._widget_on("rss"):
             self._paint_lower_right(cr, lay["right_x"], lay["lower_right_y"], lay["right_w"])
         if self._widget_on("ai"):
@@ -511,7 +530,7 @@ class HudWindow(Gtk.Window):
         cfg = self._cfg()
         now = time.localtime()
         x0, w = lay["center_x0"], lay["center_w"]
-        y = round(60 * s)
+        y = lay["clock_y"]
         date_str = f"{DAYS_EN[(now.tm_wday + 1) % 7]} {now.tm_mday} {MONTHS_EN[now.tm_mon - 1]}"
         draw_text(cr, date_str, x0 + w / 2.0, y, 21 * s, t["text"], weight=600,
                   align="center", shadow=True, family="Inter")
@@ -1174,7 +1193,7 @@ class HudWindow(Gtk.Window):
         w = tw + 36 * s
         h = round(34 * s)
         x = (self.W - w) / 2.0
-        y = self.H - round(240 * s)
+        y = self.H - self._layout()["bottom_offset"] - round(240 * s)
         self._glass(cr, x, y, w, h, 10 * s)
         draw_text(cr, text, self.W / 2.0, y + round(9 * s), 12 * s, t["text"], weight=600,
                   align="center", alpha=fade)

@@ -16,6 +16,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import Gdk, GLib, Gtk, GtkLayerShell  # noqa: E402
 
+from .config import normalize_rail_position  # noqa: E402
 from .gtk_util import (  # noqa: E402
     add_class,
     clear_container,
@@ -118,13 +119,23 @@ class PopoverBase(Gtk.Window):
             GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, True)
             GtkLayerShell.set_margin(self, GtkLayerShell.Edge.BOTTOM, min(220, max(24, H // 4)))
         else:
-            rail_right = str(self.app.cfg.get("rail_position") or "left").lower() == "right"
+            pos = normalize_rail_position(self.app.cfg.get("rail_position"))
             rail_w = int(getattr(self.app, "rail_w", 54))
-            if rail_right:
+            if pos == "right":
                 GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, True)
                 GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.RIGHT, True)
                 GtkLayerShell.set_margin(self, GtkLayerShell.Edge.RIGHT, rail_w + 10)
                 GtkLayerShell.set_margin(self, GtkLayerShell.Edge.BOTTOM, 16)
+            elif pos == "bottom":
+                GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, True)
+                GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.LEFT, True)
+                GtkLayerShell.set_margin(self, GtkLayerShell.Edge.LEFT, 16)
+                GtkLayerShell.set_margin(self, GtkLayerShell.Edge.BOTTOM, rail_w + 10)
+            elif pos == "top":
+                GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.TOP, True)
+                GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.LEFT, True)
+                GtkLayerShell.set_margin(self, GtkLayerShell.Edge.LEFT, 16)
+                GtkLayerShell.set_margin(self, GtkLayerShell.Edge.TOP, rail_w + 10)
             else:
                 GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, True)
                 GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.LEFT, True)

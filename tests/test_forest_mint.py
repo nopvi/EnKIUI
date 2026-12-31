@@ -379,6 +379,34 @@ class TrayTests(unittest.TestCase):
         self.assertIn("def open_tray_menu", app_src)
 
 
+class RailPositionTests(unittest.TestCase):
+    def test_normalize_all_four_edges(self):
+        from forest_mint.config import normalize_rail_position
+        for pos in ("bottom", "top", "left", "right"):
+            self.assertEqual(normalize_rail_position(pos), pos)
+            self.assertEqual(normalize_rail_position(" " + pos.upper() + " "), pos)
+        self.assertEqual(normalize_rail_position(None), "left")
+        self.assertEqual(normalize_rail_position(""), "left")
+        self.assertEqual(normalize_rail_position("diagonal"), "left")
+
+    def test_prefs_and_horizontal_panel_wiring(self):
+        prefs_src = (ROOT / "forest_mint" / "prefs.py").read_text(encoding="utf-8")
+        rail_src = (ROOT / "forest_mint" / "rail.py").read_text(encoding="utf-8")
+        hud_src = (ROOT / "forest_mint" / "hud.py").read_text(encoding="utf-8")
+        panels_src = (ROOT / "forest_mint" / "panels.py").read_text(encoding="utf-8")
+        self.assertIn("Panel / taskbar position", prefs_src)
+        for pos, label in (("bottom", "Bottom (taskbar)"), ("top", "Top panel"),
+                           ("left", "Left edge"), ("right", "Right edge")):
+            self.assertIn(f'("{pos}", "{label}")', prefs_src)
+        self.assertIn("normalize_rail_position(self.rail_pos_combo.get_active_id()", prefs_src)
+        self.assertIn("self.horizontal = self.pos in (\"top\", \"bottom\")", rail_src)
+        self.assertIn("set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)", rail_src)
+        self.assertIn("fm-rail-horizontal", rail_src)
+        self.assertIn("normalize_rail_position(cfg.get(\"rail_position\"))", (ROOT / "forest_mint" / "app.py").read_text(encoding="utf-8"))
+        self.assertIn("normalize_rail_position(self._cfg().get(\"rail_position\"))", hud_src)
+        self.assertIn('pos == "bottom"', panels_src)
+
+
 class ThemeTests(unittest.TestCase):
     def test_all_presets_resolve(self):
         from forest_mint.themes import THEME_PRESETS, resolve_theme_tokens

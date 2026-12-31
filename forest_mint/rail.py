@@ -19,6 +19,7 @@ gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango, PangoCairo  # noqa: E402
 
 from . import hyprland  # noqa: E402
+from .config import normalize_rail_position  # noqa: E402
 from .gtk_util import add_class, icon_image, make_button, remove_class, set_icon  # noqa: E402
 from .recorder import format_elapsed  # noqa: E402
 from .tray import is_rail_handled_tray_item  # noqa: E402
@@ -33,8 +34,11 @@ class RailWindow(Gtk.Window):
         self.app = app
         self.monitor = monitor or {"width": 1920, "height": 1080, "x": 0, "y": 0}
         self.rail_w = int(rail_w)
+        self.pos = self._position()
+        self.horizontal = self.pos in ("top", "bottom")
         self.usable_h = self._usable_height()
-        self.compact = self.usable_h < 800
+        self.usable_w = self._usable_width()
+        self.compact = (self.usable_w < 1100) if self.horizontal else (self.usable_h < 800)
         self._vertical_label = ""
         self.set_decorated(False)
         self.set_app_paintable(True)
@@ -42,7 +46,10 @@ class RailWindow(Gtk.Window):
         self.set_skip_pager_hint(True)
         self.set_accept_focus(False)
         self.set_focus_on_map(False)
-        self.set_size_request(self.rail_w, self.usable_h)
+        if self.horizontal:
+            self.set_size_request(self.usable_w, self.rail_w)
+        else:
+            self.set_size_request(self.rail_w, self.usable_h)
         screen = self.get_screen()
         if screen:
             visual = screen.get_rgba_visual()
@@ -52,26 +59,45 @@ class RailWindow(Gtk.Window):
         self._init_layer_shell()
         self._build()
 
+    def _position(self):
+        try:
+            return normalize_rail_position(self.app.cfg.get("rail_position"))
+        except Exception:
+            return "left"
+
     def _init_layer_shell(self):
         GtkLayerShell.init_for_window(self)
         GtkLayerShell.set_namespace(self, "forest-mint-rail")
         GtkLayerShell.set_layer(self, GtkLayerShell.Layer.TOP)
         GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
         GtkLayerShell.set_exclusive_zone(self, self.rail_w)
-        is_right = self._is_right()
-        # Hyprland only honours a side exclusive zone when the surface is also
-        # anchored to both TOP and BOTTOM (a TOP+LEFT corner anchor is treated
-        # as ambiguous and reserves nothing).  With both vertical anchors the
-        # compositor stretches the surface to the monitor height, so compensate
-        # for any existing top/bottom exclusive zones (e.g. another bar) with a
-        # bottom margin: surface = [reserved_top .. monitor_height - reserved_bottom].
-        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.TOP, True)
-        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, True)
-        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.LEFT, not is_right)
-        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.RIGHT, is_right)
-        extra_v = max(0, int(self.monitor.get("height", 1080) or 1080) - self.usable_h)
-        if extra_v:
-            GtkLayerShell.set_margin(self, GtkLayerShell.Edge.BOTTOM, extra_v)
+        if self.horizontal:
+            # Hyprland only honours an edge exclusive zone when the surface is
+            # anchored along both edges of the perpendicular axis (LEFT+RIGHT
+            # for a top/bottom panel), otherwise the strip reserves nothing.
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.LEFT, True)
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.RIGHT, True)
+            is_bottom = self.pos == "bottom"
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, is_bottom)
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.TOP, not is_bottom)
+            extra_h = max(0, int(self.monitor.get("width", 1920) or 1920) - self.usable_w)
+            if extra_h:
+                GtkLayerShell.set_margin(self, GtkLayerShell.Edge.RIGHT, extra_h)
+        else:
+            is_right = self._is_right()
+            # Hyprland only honours a side exclusive zone when the surface is also
+            # anchored to both TOP and BOTTOM (a TOP+LEFT corner anchor is treated
+            # as ambiguous and reserves nothing).  With both vertical anchors the
+            # compositor stretches the surface to the monitor height, so compensate
+            # for any existing top/bottom exclusive zones (e.g. another bar) with a
+            # bottom margin: surface = [reserved_top .. monitor_height - reserved_bottom].
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.TOP, True)
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, True)
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.LEFT, not is_right)
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.RIGHT, is_right)
+            extra_v = max(0, int(self.monitor.get("height", 1080) or 1080) - self.usable_h)
+            if extra_v:
+                GtkLayerShell.set_margin(self, GtkLayerShell.Edge.BOTTOM, extra_v)
         if self.monitor and self.monitor.get("_gdk_monitor") is not None:
             try:
                 GtkLayerShell.set_monitor(self, self.monitor["_gdk_monitor"])
@@ -89,54 +115,82 @@ class RailWindow(Gtk.Window):
             top = bottom = 0
         return max(240, h - top - bottom)
 
-    def _is_right(self):
+    def _usable_width(self):
+        """Width left between left/right exclusive zones (e.g. another bar)."""
+        w = int(self.monitor.get("width", 1920) or 1920)
+        reserved = self.monitor.get("reserved") or [0, 0, 0, 0]
         try:
-            return str(self.app.cfg.get("rail_position") or "left").lower() == "right"
+            left = int(reserved[0] or 0)
+            right = int(reserved[2] or 0)
         except Exception:
-            return False
+            left = right = 0
+        return max(320, w - left - right)
+
+    def _is_right(self):
+        return self.pos == "right"
 
     # ------------------------------------------------------------------ build
+    def _place(self, widget, expand=False):
+        if self.horizontal:
+            widget.set_valign(Gtk.Align.CENTER)
+        else:
+            widget.set_halign(Gtk.Align.CENTER)
+        self.inner.pack_start(widget, expand, expand, 0)
+
     def _build(self):
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        orient = Gtk.Orientation.HORIZONTAL if self.horizontal else Gtk.Orientation.VERTICAL
+        root = Gtk.Box(orientation=orient)
         add_class(root, "fm-rail")
         if self._is_right():
             add_class(root, "fm-rail-right")
-        root.set_size_request(self.rail_w, self.usable_h)
+        if self.horizontal:
+            add_class(root, "fm-rail-horizontal",
+                      "fm-rail-top" if self.pos == "top" else "fm-rail-bottom")
+            root.set_size_request(self.usable_w, self.rail_w)
+        else:
+            root.set_size_request(self.rail_w, self.usable_h)
         # A viewport-like scrolled window stops the content's natural height
-        # from forcing the layer surface taller than the usable monitor area
-        # (which would push the bottom buttons off-screen under a top bar).
+        # from forcing the layer surface taller than the usable monitor area.
         # The overlay scrollbar stays hidden while content fits and only shows
         # when many tray/running-app icons need scrolling.
         sw = Gtk.ScrolledWindow()
         add_class(sw, "fm-rail-scroll")
-        sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        if self.horizontal:
+            sw.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+            sw.set_size_request(self.usable_w, self.rail_w)
+        else:
+            sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            sw.set_size_request(self.rail_w, self.usable_h)
         sw.set_shadow_type(Gtk.ShadowType.NONE)
         sw.set_overlay_scrolling(True)
         sw.set_propagate_natural_height(False)
         sw.set_propagate_natural_width(False)
-        sw.set_size_request(self.rail_w, self.usable_h)
         sw.add(root)
         self.add(sw)
         self.root = root
 
         spacing = 3 if self.compact else 5
-        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing)
-        inner.set_valign(Gtk.Align.FILL)
-        inner.set_vexpand(True)
+        inner = Gtk.Box(orientation=orient, spacing=spacing)
+        if self.horizontal:
+            inner.set_halign(Gtk.Align.FILL)
+            inner.set_hexpand(True)
+        else:
+            inner.set_valign(Gtk.Align.FILL)
+            inner.set_vexpand(True)
         for side in ("top", "bottom", "start", "end"):
-            getattr(inner, f"set_margin_{side}")(4 if side in ("top", "bottom") else 4)
+            getattr(inner, f"set_margin_{side}")(4)
         root.pack_start(inner, True, True, 0)
+        self.inner = inner
 
         # Show desktop
         self.show_desktop_btn = make_button("show_desktop", 17, ("fm-rail-btn",),
                                             self.app.toggle_show_desktop, "Show desktop")
-        self.show_desktop_btn.set_halign(Gtk.Align.CENTER)
-        inner.pack_start(self.show_desktop_btn, False, False, 0)
+        self._place(self.show_desktop_btn)
 
         # Workspaces: fixed numbered buttons 1..6 (click to switch)
-        self.ws_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-        self.ws_box.set_halign(Gtk.Align.CENTER)
-        inner.pack_start(self.ws_box, False, False, 0)
+        box_orient = Gtk.Orientation.HORIZONTAL if self.horizontal else Gtk.Orientation.VERTICAL
+        self.ws_box = Gtk.Box(orientation=box_orient, spacing=3)
+        self._place(self.ws_box)
         self._ws_buttons = []
         self._ws_ids = []
         for i in range(1, 7):
@@ -152,54 +206,62 @@ class RailWindow(Gtk.Window):
             b.show_all()
 
         # Running window switcher
-        self.apps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.apps_box.set_halign(Gtk.Align.CENTER)
-        inner.pack_start(self.apps_box, False, False, 0)
+        self.apps_box = Gtk.Box(orientation=box_orient, spacing=4)
+        self._place(self.apps_box)
         self._app_buttons = []
 
         # System tray (StatusNotifierItem background applications)
         self.tray_sep = Gtk.Box()
         add_class(self.tray_sep, "fm-divider")
-        self.tray_sep.set_margin_start(8)
-        self.tray_sep.set_margin_end(8)
+        if self.horizontal:
+            self.tray_sep.set_size_request(1, max(20, self.rail_w - 24))
+            self.tray_sep.set_margin_top(4)
+            self.tray_sep.set_margin_bottom(4)
+        else:
+            self.tray_sep.set_margin_start(8)
+            self.tray_sep.set_margin_end(8)
         self.tray_sep.set_no_show_all(True)
-        inner.pack_start(self.tray_sep, False, False, 0)
-        self.tray_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.tray_box.set_halign(Gtk.Align.CENTER)
-        inner.pack_start(self.tray_box, False, False, 0)
+        self._place(self.tray_sep)
+        self.tray_box = Gtk.Box(orientation=box_orient, spacing=4)
+        self._place(self.tray_box)
         self._tray_sig = None
 
         # Spacer
-        inner.pack_start(Gtk.Box(), True, True, 0)
+        self._place(Gtk.Box(), expand=True)
 
-        # Rotated vertical label
-        self.vertical_area = Gtk.DrawingArea()
-        # Leave room for the inner margins + border so the rail surface stays
-        # exactly rail_w wide (otherwise GTK widens it past its exclusive zone).
-        label_h = 70 if self.compact else max(90, min(150, int(self.usable_h * 0.15)))
-        self.vertical_area.set_size_request(max(20, self.rail_w - 10), label_h)
-        self.vertical_area.connect("draw", self._draw_vertical)
-        self.vertical_area.set_halign(Gtk.Align.CENTER)
-        inner.pack_start(self.vertical_area, False, False, 0)
+        # Label: rotated vertically on side rails, inline on top/bottom panels
+        if self.horizontal:
+            self.horizontal_label = Gtk.Label(label=self._vertical_label or "ARCH LINUX • HYPRLAND")
+            add_class(self.horizontal_label, "fm-rail-label")
+            self._place(self.horizontal_label)
+            self.vertical_area = None
+        else:
+            self.horizontal_label = None
+            self.vertical_area = Gtk.DrawingArea()
+            # Leave room for the inner margins + border so the rail surface stays
+            # exactly rail_w wide (otherwise GTK widens it past its exclusive zone).
+            label_h = 70 if self.compact else max(90, min(150, int(self.usable_h * 0.15)))
+            self.vertical_area.set_size_request(max(20, self.rail_w - 10), label_h)
+            self.vertical_area.connect("draw", self._draw_vertical)
+            self._place(self.vertical_area)
 
-        inner.pack_start(Gtk.Box(), True, True, 0)
+        self._place(Gtk.Box(), expand=True)
 
         # Compact date + time
         self.date_lbl = Gtk.Label(label="--\n---")
         self.date_lbl.set_justify(Gtk.Justification.CENTER)
         self.date_lbl.set_halign(Gtk.Align.CENTER)
         add_class(self.date_lbl, "fm-rail-date")
-        inner.pack_start(self.date_lbl, False, False, 0)
+        self._place(self.date_lbl)
         self.time_lbl = Gtk.Label(label="--\n--")
         self.time_lbl.set_justify(Gtk.Justification.CENTER)
         self.time_lbl.set_halign(Gtk.Align.CENTER)
         add_class(self.time_lbl, "fm-rail-time")
-        inner.pack_start(self.time_lbl, False, False, 0)
+        self._place(self.time_lbl)
 
         # AI assistant mic
         self.ai_btn = make_button("ai", 17, ("fm-rail-ai",), self.app.open_ai, "Ask FreeLLM")
-        self.ai_btn.set_halign(Gtk.Align.CENTER)
-        inner.pack_start(self.ai_btn, False, False, 0)
+        self._place(self.ai_btn)
 
         # Volume button + scroll wheel
         self.vol_btn = Gtk.Button()
@@ -213,7 +275,7 @@ class RailWindow(Gtk.Window):
         self.vol_btn.connect("clicked", lambda _b: self.app.open_panel("volume"))
         self.vol_btn.add_events(Gdk.EventMask.SCROLL_MASK)
         self.vol_btn.connect("scroll-event", self._on_vol_scroll)
-        inner.pack_start(self.vol_btn, False, False, 0)
+        self._place(self.vol_btn)
 
         # Wi-Fi button
         self.wifi_btn = Gtk.Button()
@@ -225,7 +287,7 @@ class RailWindow(Gtk.Window):
         self.wifi_btn.add(self.wifi_icon)
         self.wifi_btn.set_tooltip_text("Wi-Fi")
         self.wifi_btn.connect("clicked", lambda _b: self.app.open_panel("wifi"))
-        inner.pack_start(self.wifi_btn, False, False, 0)
+        self._place(self.wifi_btn)
 
         # Bluetooth popover (power toggle + device picker)
         self.bt_btn = Gtk.Button()
@@ -237,7 +299,7 @@ class RailWindow(Gtk.Window):
         self.bt_btn.add(self.bt_icon)
         self.bt_btn.set_tooltip_text("Bluetooth")
         self.bt_btn.connect("clicked", lambda _b: self.app.open_panel("bluetooth"))
-        inner.pack_start(self.bt_btn, False, False, 0)
+        self._place(self.bt_btn)
 
         # Battery indicator
         self.bat_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -258,31 +320,27 @@ class RailWindow(Gtk.Window):
         self.bat_btn.set_tooltip_text("Power settings")
         self.bat_btn.connect("clicked", lambda _b: self.app.open_system_settings("power"))
         self.bat_btn.set_no_show_all(True)
-        inner.pack_start(self.bat_btn, False, False, 0)
+        self._place(self.bat_btn)
 
         # Preferences (theme/rail/widgets)
         self.prefs_btn = make_button("theme", 17, ("fm-rail-btn",),
                                      self.app.open_preferences, "Forest Mint preferences")
-        self.prefs_btn.set_halign(Gtk.Align.CENTER)
-        inner.pack_start(self.prefs_btn, False, False, 0)
+        self._place(self.prefs_btn)
 
         # Control hub
         self.hub_btn = make_button("hub", 17, ("fm-rail-btn",),
                                    lambda: self.app.open_panel("hub"), "Control hub")
-        self.hub_btn.set_halign(Gtk.Align.CENTER)
-        inner.pack_start(self.hub_btn, False, False, 0)
+        self._place(self.hub_btn)
 
         # Power menu
         self.power_btn = make_button("power", 17, ("fm-rail-btn", "fm-rail-power"),
                                      lambda: self.app.open_panel("power"), "Power")
-        self.power_btn.set_halign(Gtk.Align.CENTER)
-        inner.pack_start(self.power_btn, False, False, 0)
+        self._place(self.power_btn)
 
         # App drawer
         self.apps_btn = make_button("apps", 17, ("fm-rail-apps",),
                                     self.app.launch_launcher, "App drawer")
-        self.apps_btn.set_halign(Gtk.Align.CENTER)
-        inner.pack_start(self.apps_btn, False, False, 0)
+        self._place(self.apps_btn)
 
         self.update_clock(time.localtime())
         self.update_cfg(self.app.cfg)
@@ -344,13 +402,23 @@ class RailWindow(Gtk.Window):
             h12 = now.tm_hour % 12 or 12
             hh = f"{h12}"
         mm = f"{now.tm_min:02d}"
-        self.date_lbl.set_text(f"{day:02d}\n{month}")
-        self.time_lbl.set_text(f"{hh}\n{mm}")
+        if self.horizontal:
+            self.date_lbl.set_text(f"{day:02d} {month}")
+            self.time_lbl.set_text(f"{hh}:{mm}")
+        else:
+            self.date_lbl.set_text(f"{day:02d}\n{month}")
+            self.time_lbl.set_text(f"{hh}\n{mm}")
 
     def update_cfg(self, cfg):
         self._vertical_label = str(cfg.get("rail_label") or "ARCH LINUX • HYPRLAND")
+        if getattr(self, "horizontal_label", None) is not None:
+            try:
+                self.horizontal_label.set_text(self._vertical_label)
+            except Exception:
+                pass
         try:
-            self.vertical_area.queue_draw()
+            if self.vertical_area is not None:
+                self.vertical_area.queue_draw()
         except Exception:
             pass
         widgets = cfg.get("widgets") if isinstance(cfg.get("widgets"), dict) else {}
@@ -466,6 +534,8 @@ class RailWindow(Gtk.Window):
                               19, ("fm-rail-app-btn", "fm-rail-app-btn-active" if c.get("active") else None),
                               (lambda addr=c.get("address"): self.app.focus_client(addr)), c.get("title") or c.get("class") or "")
             btn.set_halign(Gtk.Align.CENTER)
+            if self.horizontal:
+                btn.set_valign(Gtk.Align.CENTER)
             self.apps_box.pack_start(btn, False, False, 0)
             btn.show_all()  # show the icon too (added after rail.show_all())
 
@@ -509,6 +579,8 @@ class RailWindow(Gtk.Window):
             btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_can_focus(False)
             btn.set_halign(Gtk.Align.CENTER)
+            if self.horizontal:
+                btn.set_valign(Gtk.Align.CENTER)
             pixbuf = None
             try:
                 pixbuf = item.pixbuf(18)
@@ -540,6 +612,7 @@ class RailWindow(Gtk.Window):
 
     def refresh_theme(self):
         try:
-            self.vertical_area.queue_draw()
+            if self.vertical_area is not None:
+                self.vertical_area.queue_draw()
         except Exception:
             pass

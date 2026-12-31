@@ -6,7 +6,7 @@ A standalone Wayland port of the [Forest Mint desktop theme](https://github.com/
 (GNOME Shell) to **Arch Linux + Hyprland** (tested on Hyprland 0.57 with a Lua config).
 
 It keeps the Forest Mint look and feature set — a full-monitor Cairo HUD rendered on a
-gtk-layer-shell background surface, a frosted vertical edge rail, the **Bulbasaur** green
+gtk-layer-shell background surface, a frosted edge rail / taskbar (bottom, top, left or right), the **Bulbasaur** green
 Pokémon desktop companion, theme presets, an AI assistant, Docker / Smart Home panels,
 quick controls, toasts, a focus timer, screen recording with audio choices and a preferences
 window — while replacing every GNOME API with Hyprland / Wayland-native integrations:
@@ -182,9 +182,11 @@ The uninstaller stops the daemon, removes only files installed by `install.sh`, 
   ears and fangs, plus moods, roaming, tricks, thought bubbles and fireflies. Left click
   pets/wakes, double-click feeds a berry, right-click opens the pet menu, drag to move it
   around (it docks by default). Other species remain available in preferences.
-- **Side rail**: show desktop, numbered workspace buttons **1–6** above the running-window
-  app icons and background-app tray icons, rotated label, date/time, quick controls (mic,
-  volume, Wi-Fi, Bluetooth, battery), preferences, hub, power and app drawer. Clicking a
+- **Side rail / taskbar**: show desktop, numbered workspace buttons **1–6**, running-window
+  app icons and background-app tray icons, label, date/time, quick controls (mic, volume,
+  Wi-Fi, Bluetooth, battery), preferences, hub, power and app drawer. Dock it to the
+  **bottom, top, left or right** edge in System Settings (Forest Mint Preferences → General
+  → Panel / taskbar position); bottom/top switch to a horizontal taskbar. Clicking a
   number switches workspace; clicking an app icon focuses that window. The tray icons come
   from `org.kde.StatusNotifierItem` apps (Discord, Spotify, nm-applet, Blueman, Chrome
   indicators, …): left click activates the app, right click opens its DBusMenu as a popover.
@@ -195,14 +197,16 @@ Every HUD widget that accepts clicks is click-through elsewhere: the layer surfa
 input shape limited to interactive regions and Moss, so window clicks pass straight to the
 desktop.
 
-### Rail (left or right edge)
+### Rail / taskbar (bottom, top, left or right)
 
-Show desktop (toggles an empty special workspace), numbered workspace buttons **1–6** above
-the running window icons, background-app tray icons (StatusNotifierItem / AppIndicator),
-vertical label (click → control hub), compact date/time, AI mic,
-volume (click popover, scroll to adjust), Wi-Fi popover, Bluetooth popover (power toggle, scan and device picker), battery,
-preferences, control hub (the three-dot button), power menu and app drawer. Switch the edge in
-preferences or with `rail_position: "right"`; the rail reserves a 54 px exclusive zone so
+Show desktop (toggles an empty special workspace), numbered workspace buttons **1–6**,
+running window icons, background-app tray icons (StatusNotifierItem / AppIndicator), label,
+compact date/time, AI mic, volume (click popover, scroll to adjust), Wi-Fi popover,
+Bluetooth popover (power toggle, scan and device picker), battery, preferences, control hub
+(the three-dot button), power menu and app drawer. Switch the edge under **System Settings →
+General → Panel / taskbar position** (bottom, top, left or right) or with
+`rail_position: "bottom" | "top" | "left" | "right"`. On the bottom/top edges the same
+controls lay out as a horizontal taskbar; the panel reserves a 54 px exclusive zone so
 tiled windows never sit under it.
 
 ### Window snapping (Windows 11 style)
@@ -350,7 +354,7 @@ forest-mint prefs          # or forest-mint-prefs --tab 2 (0=General, 1=Widgets,
 Four tabs:
 
 1. **General** — 24-hour clock, weather city + extra cities to cycle, temperature unit, HUD
-   monitor, rail position / vertical label, glass opacity, focus timer settings, theme presets
+   monitor, panel/taskbar position (bottom/top/left/right) / rail label, glass opacity, focus timer settings, theme presets
    (Forest Mint, Midnight Cyan, Amber Moss, Sakura Dusk, Monochrome Slate, Auto Wallpaper) and
    custom colour overrides (hex colours + surface RGB) with reset.
 2. **Widgets** — layout presets (Full HUD, Minimal, Focus Mode) and a switch per widget.
@@ -362,8 +366,8 @@ Four tabs:
    paths, wallpaper chooser, refresh intervals.
 
 **Save & Apply** writes `~/.config/forest-mint/config.json`, restyles the window and sends
-`reload` to a running daemon — changes apply live. Monitor or rail-position changes rebuild the
-HUD/rail surfaces.
+`reload` to a running daemon — changes apply live. Monitor or panel/taskbar-position changes
+rebuild the HUD/rail surfaces.
 
 ### Configuration & data files
 
@@ -393,7 +397,7 @@ forest-mint-data doctor
 forest-mint-data all
 ```
 
-`config set` writes your user config; monitor and rail-position edits rebuild the HUD within
+`config set` writes your user config; monitor and panel-position edits rebuild the HUD within
 about a second (and `forest-mint reload` forces it immediately).
 
 Environment overrides (handy for testing): `FOREST_MINT_CONFIG_DIR`, `FOREST_MINT_CACHE_DIR`,

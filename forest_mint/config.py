@@ -59,7 +59,7 @@ CONFIG_DOCS = {
     "rss_source_label": ("Label shown above the RSS feed", "e.g. Hacker News"),
     "rss_feeds": ("Optional list of RSS feeds", 'JSON array of {"label": "...", "url": "..."}'),
     "rail_label": ("Vertical text on the side rail", "e.g. ARCH LINUX • HYPRLAND"),
-    "rail_position": ("Screen edge for the vertical rail", "left | right"),
+    "rail_position": ("Screen edge for the panel / taskbar", "bottom | top | left | right"),
     "theme": ("Color scheme preset", "forest-mint | midnight-cyan | amber-moss | sakura-dusk | monochrome-slate | auto"),
     "theme_colors": ("Custom color overrides", "JSON object: accent, accent_soft, accent_fg, muted, text, surface_rgb"),
     "surface_opacity": ("Glass backdrop opacity (0.45-0.95)", "default 0.65"),
@@ -85,6 +85,14 @@ WIDGET_KEYS = [
     "clock", "weather", "todos", "music", "lyrics", "focus", "notifications",
     "agenda", "system", "notes", "github", "rss", "docker", "smarthome", "ai", "moss",
 ]
+
+RAIL_POSITIONS = ("bottom", "top", "left", "right")
+
+
+def normalize_rail_position(value):
+    """Return a valid panel/taskbar edge (bottom, top, left or right)."""
+    pos = str(value or "left").strip().lower()
+    return pos if pos in RAIL_POSITIONS else "left"
 
 
 def config_file_path() -> Path:

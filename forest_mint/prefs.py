@@ -22,6 +22,7 @@ from .config import (  # noqa: E402
     WIDGET_KEYS,
     config_file_path,
     load_config,
+    normalize_rail_position,
     save_config,
 )
 from .gtk_util import add_class, label  # noqa: E402
@@ -258,7 +259,7 @@ class PrefsWindow(Gtk.Window):
         self.notebook.append_page(_scrolled(self._build_integrations_tab()), Gtk.Label(label="AI & Integrations"))
 
         hint = label(
-            f"Saved to {config_file_path()} — changes apply live; monitor or rail-position edits rebuild the HUD.",
+            f"Saved to {config_file_path()} — changes apply live; monitor or panel-position edits rebuild the UI.",
             ("fm-muted",), wrap=True)
         hint.set_xalign(0.0)
         hint.set_margin_top(6)
@@ -299,13 +300,17 @@ class PrefsWindow(Gtk.Window):
         box.pack_start(_row("HUD monitor", self.monitor_combo,
                             "Changes to this value rebuild the HUD on the chosen output."), False, False, 0)
         self.rail_pos_combo = _combo(
-            [("left", "Left edge"), ("right", "Right edge")],
-            cfg.get("rail_position", "left"),
+            [("bottom", "Bottom (taskbar)"), ("top", "Top panel"),
+             ("left", "Left edge"), ("right", "Right edge")],
+            normalize_rail_position(cfg.get("rail_position", "left")),
         )
-        box.pack_start(_row("Rail position", self.rail_pos_combo), False, False, 0)
+        box.pack_start(_row("Panel / taskbar position", self.rail_pos_combo,
+                            "Dock the panel to the bottom, top, left or right screen edge. "
+                            "Bottom/top switches to a horizontal taskbar layout."),
+                       False, False, 0)
         self.rail_label_entry = _entry(cfg.get("rail_label", "ARCH LINUX • HYPRLAND"), width=280)
-        box.pack_start(_row("Vertical rail label", self.rail_label_entry,
-                            "Text drawn vertically along the rail; click the label in the rail to jump to the hub."),
+        box.pack_start(_row("Rail label", self.rail_label_entry,
+                            "Text drawn along the rail/taskbar (rotated on side rails, inline on top/bottom)."),
                        False, False, 0)
         self.opacity_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.45, 0.95, 0.01)
         self.opacity_scale.set_digits(2)
@@ -677,7 +682,7 @@ class PrefsWindow(Gtk.Window):
             "weather_cities": cities,
             "weather_unit": self.unit_combo.get_active_id() or "celsius",
             "preferred_monitor": self.monitor_combo.get_active_id() or "primary",
-            "rail_position": self.rail_pos_combo.get_active_id() or "left",
+            "rail_position": normalize_rail_position(self.rail_pos_combo.get_active_id() or "left"),
             "rail_label": text(self.rail_label_entry) or "ARCH LINUX • HYPRLAND",
             "surface_opacity": round(float(self.opacity_scale.get_value()), 2),
             "focus_min": int(self.focus_min_spin.get_value()),

@@ -422,6 +422,22 @@ window.fm-transparent, window.fm-transparent:backdrop {{
     border-right: none;
     border-left: 1px solid {_rgba(acc, 0.22)};
 }}
+.fm-rail-horizontal {{
+    border-right: none;
+    border-left: none;
+}}
+.fm-rail-top {{
+    border-bottom: 1px solid {_rgba(acc, 0.22)};
+}}
+.fm-rail-bottom {{
+    border-top: 1px solid {_rgba(acc, 0.22)};
+}}
+.fm-rail-label {{
+    color: {_rgba(acc, 0.80)};
+    font-size: {fs(10)};
+    font-weight: 700;
+    padding: 0 {px(6)};
+}}
 .fm-rail-scroll, .fm-rail-scroll viewport {{
     background-color: transparent;
     border: none;

@@ -33,6 +33,7 @@ from .config import (  # noqa: E402
     WIDGET_KEYS,
     config_file_path,
     load_config,
+    normalize_rail_position,
     read_json,
     save_config,
     write_json,
@@ -141,7 +142,7 @@ class ForestMintApp:
         self._hud_hidden = False
         self._rail_hidden = False
         self._active_monitor_pref = self.cfg.get("preferred_monitor", "primary")
-        self._active_rail_pos = "right" if str(self.cfg.get("rail_position") or "left").lower() == "right" else "left"
+        self._active_rail_pos = normalize_rail_position(self.cfg.get("rail_position"))
 
         # Windows 11-style snap layouts (floating window snapping)
         self.snap = snap.SnapController()
@@ -435,7 +436,7 @@ class ForestMintApp:
             self.rail.hide()
 
         self._active_monitor_pref = self.cfg.get("preferred_monitor", "primary")
-        self._active_rail_pos = "right" if str(self.cfg.get("rail_position") or "left").lower() == "right" else "left"
+        self._active_rail_pos = normalize_rail_position(self.cfg.get("rail_position"))
 
     def _sync_moss_to_hud(self, initial=False):
         if self.hud is None:
@@ -511,7 +512,7 @@ class ForestMintApp:
         self.moss_cfg = resolve_moss_config(cfg)
         self._apply_theme_css()
 
-        new_rail_pos = "right" if str(cfg.get("rail_position") or "left").lower() == "right" else "left"
+        new_rail_pos = normalize_rail_position(cfg.get("rail_position"))
         new_mon_pref = cfg.get("preferred_monitor", "primary")
         if new_mon_pref != self._active_monitor_pref or new_rail_pos != self._active_rail_pos:
             self._build_windows()
@@ -2445,6 +2446,7 @@ class ForestMintApp:
                 "width": self.monitor.get("width"),
                 "height": self.monitor.get("height"),
                 "rail_w": self.rail_w,
+                "rail_position": self._active_rail_pos,
                 "hud_hidden": self._hud_hidden,
                 "rail_hidden": self._rail_hidden,
                 "panel": getattr(self.panel, "name", None) if self.panel is not None else None,
