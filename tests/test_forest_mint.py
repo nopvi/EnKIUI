@@ -233,6 +233,120 @@ class BluetoothTests(unittest.TestCase):
         self.assertEqual(off["devices"], [])
         self.assertFalse(off["scanned"])
 
+    def test_parse_info_bredr_fields(self):
+        from forest_mint import system
+        info = system._bt_parse_info(
+            "Device 12:11:59:32:58:22 (public)\n"
+            "\tName: K12\n\tPaired: yes\n\tConnected: no\n"
+            "\tBREDR.Paired: yes\n\tBREDR.Bonded: yes\n\tBREDR.Connected: no\n",
+            "12:11:59:32:58:22",
+        )
+        self.assertTrue(info["paired"])
+        self.assertTrue(info["bonded"])
+        self.assertFalse(info["connected"])
+        only_bredr = system._bt_parse_info(
+            "Name: Headset\nPaired: no\nConnected: no\n"
+            "BREDR.Paired: yes\nBREDR.Connected: yes\n",
+            "AA:BB:CC:DD:EE:FF",
+        )
+        self.assertTrue(only_bredr["paired"])
+        self.assertTrue(only_bredr["connected"])
+
+    def test_connect_failure_reports_key_missing(self):
+        from forest_mint import system
+        mac = "12:11:59:32:58:22"
+        state = {"attempted": False}
+
+        def fake_pc(cmd, timeout=1.5, **kw):
+            if cmd == ["bluetoothctl", "show"]:
+                return self._res("Powered: yes\n")
+            if cmd == ["bluetoothctl", "info", mac]:
+                conn = "yes" if state["attempted"] else "no"
+                return self._res(
+                    f"Name: K12\nPaired: yes\nConnected: {conn}\n"
+                    f"BREDR.Paired: yes\nBREDR.Connected: {conn}\n"
+                )
+            if cmd == ["bluetoothctl", "trust", mac]:
+                return self._res("Changing 12:11:59:32:58:22 trust succeeded\n")
+            if cmd == ["bluetoothctl", "connect", mac]:
+                state["attempted"] = True
+                return self._res(
+                    "Attempting to connect to 12:11:59:32:58:22\n"
+                    "Failed to connect: org.bluez.Error.Failed br-connection-key-missing\n",
+                    1,
+                )
+            if cmd == ["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]:
+                return self._res("Volume: 0.50\n")
+            if cmd == ["nmcli", "radio", "wifi"]:
+                return self._res("enabled\n")
+            return None
+
+        with mock.patch.object(system, "_pc", side_effect=fake_pc):
+            result = system._bt_connect_result(mac)
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["code"], "key-missing")
+            self.assertIn("re-pairing", result["message"])
+            state["attempted"] = False
+            self.assertFalse(system._bt_connect(mac))
+            state["attempted"] = False
+            ctrl = system.handle_control("bt-connect", mac)
+            self.assertEqual(ctrl["bt_result"]["code"], "key-missing")
+
+    def test_connect_success_and_drop_detection(self):
+        from forest_mint import system
+        mac = "AA:BB:CC:DD:EE:FF"
+        state = {"connected": False}
+
+        def fake_pc(cmd, timeout=1.5, **kw):
+            if cmd == ["bluetoothctl", "show"]:
+                return self._res("Powered: yes\n")
+            if cmd == ["bluetoothctl", "info", mac]:
+                conn = "yes" if state["connected"] else "no"
+                return self._res(f"Name: Headphones\nPaired: yes\nConnected: {conn}\n")
+            if cmd == ["bluetoothctl", "trust", mac]:
+                return self._res("trust succeeded\n")
+            if cmd == ["bluetoothctl", "connect", mac]:
+                state["connected"] = True
+                return self._res("Connection successful\n")
+            if cmd == ["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]:
+                return self._res("Volume: 1.00\n")
+            if cmd == ["nmcli", "radio", "wifi"]:
+                return self._res("enabled\n")
+            return None
+
+        with mock.patch.object(system, "_pc", side_effect=fake_pc), \
+                mock.patch.object(system, "_BT_VERIFY_DELAY", 0):
+            ctrl = system.handle_control("bt-connect", mac)
+            self.assertTrue(ctrl["bt_result"]["ok"])
+            self.assertEqual(ctrl["bt_result"]["code"], "connected")
+            self.assertEqual(ctrl["bt_result"]["message"], "Headphones connected")
+
+        # A connect that reports success but drops during verification fails as "dropped".
+        state = {"attempted": False, "verifies": 0}
+
+        def drop_pc(cmd, timeout=1.5, **kw):
+            if cmd == ["bluetoothctl", "show"]:
+                return self._res("Powered: yes\n")
+            if cmd == ["bluetoothctl", "info", mac]:
+                if not state["attempted"]:
+                    conn = "no"
+                else:
+                    state["verifies"] += 1
+                    conn = "yes" if state["verifies"] == 1 else "no"
+                return self._res(f"Name: Headphones\nPaired: yes\nConnected: {conn}\n")
+            if cmd == ["bluetoothctl", "trust", mac]:
+                return self._res("trust succeeded\n")
+            if cmd == ["bluetoothctl", "connect", mac]:
+                state["attempted"] = True
+                return self._res("Connection successful\n")
+            return None
+
+        with mock.patch.object(system, "_pc", side_effect=drop_pc), \
+                mock.patch.object(system, "_BT_VERIFY_DELAY", 0):
+            result = system._bt_connect_result(mac)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["code"], "dropped")
+
     def test_bluetooth_panel_and_rail_wiring(self):
         panels_src = (ROOT / "forest_mint" / "panels.py").read_text(encoding="utf-8")
         rail_src = (ROOT / "forest_mint" / "rail.py").read_text(encoding="utf-8")

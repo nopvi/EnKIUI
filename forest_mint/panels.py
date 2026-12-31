@@ -626,10 +626,13 @@ class BluetoothPanel(PopoverBase):
         self._busy_msg = ""
         if self._closed:
             return
+        result = listing.get("last_result") if isinstance(listing, dict) else None
         if isinstance(listing, dict):
             self._render(listing)
         else:
             self.refresh_list()
+        if isinstance(result, dict) and result.get("message"):
+            self.status_lbl.set_text(result["message"])
 
     def _render(self, d, scan_done=False):
         if self._closed:

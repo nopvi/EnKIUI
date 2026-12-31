@@ -626,9 +626,10 @@ def _bt_parse_info(text, mac="", fallback_name=""):
         "mac": mac,
         "name": field("Name") or field("Alias") or fallback_name or mac,
         "alias": field("Alias"),
-        "paired": flag("Paired") or flag("LE.Paired"),
+        "paired": flag("Paired") or flag("BREDR.Paired") or flag("LE.Paired"),
+        "bonded": flag("Bonded") or flag("BREDR.Bonded") or flag("LE.Bonded"),
         "trusted": flag("Trusted"),
-        "connected": flag("Connected") or flag("LE.Connected"),
+        "connected": flag("Connected") or flag("BREDR.Connected") or flag("LE.Connected"),
         "blocked": flag("Blocked"),
         "icon": field("Icon"),
         "rssi": rssi,
@@ -678,40 +679,149 @@ def _bt_scan(seconds=5):
         _pc(["bluetoothctl", "scan", "off"], timeout=1.0)
 
 
-def _bt_connect(mac):
+_BT_CONNECT_ERRORS = (
+    ("br-connection-key-missing", "key-missing"),
+    ("br-connection-refused", "refused"),
+    ("br-connection-page-timeout", "timeout"),
+    ("br-connection-profile-unavailable", "profile-unavailable"),
+    ("br-connection-canceled", "canceled"),
+    ("authenticationfailed", "auth-failed"),
+    ("authenticationcanceled", "auth-failed"),
+    ("authenticationrejected", "auth-failed"),
+    ("authenticationtimeout", "auth-failed"),
+    ("no default controller", "adapter-off"),
+    ("not ready", "not-ready"),
+    ("host is down", "timeout"),
+    ("connection timed out", "timeout"),
+)
+_BT_ERROR_TEXT = {
+    "invalid-mac": "Invalid Bluetooth address",
+    "adapter-off": "Bluetooth is off",
+    "not-ready": "Bluetooth adapter is not ready",
+    "key-missing": "{name} needs re-pairing (pairing key missing)",
+    "refused": "{name} refused the connection",
+    "timeout": "{name} is not responding — make sure it is on and nearby",
+    "not-found": "{name} not found — make sure it is on and nearby",
+    "auth-failed": "Could not authenticate with {name} — try pairing again",
+    "dropped": "{name} connected then dropped — try pairing again",
+    "pair-failed": "Could not pair with {name}",
+    "profile-unavailable": "No supported Bluetooth profile for {name}",
+    "canceled": "Connection to {name} was canceled",
+    "disconnect-failed": "Could not disconnect {name}",
+    "connected": "{name} connected",
+    "disconnected": "{name} disconnected",
+    "failed": "Could not connect to {name}",
+}
+_BT_VERIFY_CHECKS = 4
+_BT_VERIFY_DELAY = 0.3
+
+
+def _bt_output_text(res):
+    if res is None:
+        return ""
+    return f"{getattr(res, 'stdout', '') or ''}\n{getattr(res, 'stderr', '') or ''}"
+
+
+def _bt_error_code(text, fallback="failed"):
+    low = _bt_strip_ansi(text or "").lower()
+    if "failed to pair" in low or "alreadyexists" in low:
+        if "alreadyexists" in low:
+            return "paired"
+        return "pair-failed"
+    for needle, code in _BT_CONNECT_ERRORS:
+        if needle in low:
+            return code
+    if "not available" in low or "does not exist" in low:
+        return "not-found"
+    return fallback
+
+
+def _bt_result(ok, mac, code, name="", message=None):
+    name = name or mac
+    if message is None:
+        tmpl = _BT_ERROR_TEXT.get(code, _BT_ERROR_TEXT["failed"])
+        message = tmpl.format(name=name)
+    return {"ok": bool(ok), "mac": mac, "code": code, "name": name, "message": message}
+
+
+def _bt_verify_connected(mac):
+    info = None
+    for i in range(_BT_VERIFY_CHECKS):
+        info = _bt_device_info(mac)
+        if not (info and info.get("connected")):
+            return False, info
+        if i < _BT_VERIFY_CHECKS - 1 and _BT_VERIFY_DELAY > 0:
+            time.sleep(_BT_VERIFY_DELAY)
+    return True, info
+
+
+def _bt_connect_result(mac):
     mac = (mac or "").strip().upper()
     if not _BT_MAC_RE.match(mac):
-        return False
+        return _bt_result(False, mac, "invalid-mac", mac)
     info = _bt_device_info(mac)
+    name = (info or {}).get("name") or mac
     if info and info.get("connected"):
-        return True
+        return _bt_result(True, mac, "connected", name)
+    if not _bt_powered():
+        return _bt_result(False, mac, "adapter-off", name)
     paired = bool(info and info.get("paired"))
     if not paired:
-        _pc(["bluetoothctl", "--agent", "NoInputNoOutput", "pair", mac], timeout=15.0)
+        r = _pc(["bluetoothctl", "--agent", "NoInputNoOutput", "pair", mac], timeout=15.0)
         info = _bt_device_info(mac)
         paired = bool(info and info.get("paired"))
         if not paired:
-            _pc(["bluetoothctl", "pair", mac], timeout=12.0)
+            r2 = _pc(["bluetoothctl", "pair", mac], timeout=12.0)
             info = _bt_device_info(mac)
             paired = bool(info and info.get("paired"))
+            if r2 is not None:
+                r = r2
         if not paired:
-            return False
+            code = _bt_error_code(_bt_output_text(r), "pair-failed")
+            if code == "paired":
+                code = "pair-failed"
+            return _bt_result(False, mac, code, name)
+        name = (info or {}).get("name") or name
     _pc(["bluetoothctl", "trust", mac], timeout=3.0)
-    _pc(["bluetoothctl", "connect", mac], timeout=15.0)
+    r = _pc(["bluetoothctl", "connect", mac], timeout=15.0)
+    text = _bt_output_text(r)
+    low = text.lower()
+    if r is None:
+        return _bt_result(False, mac, "timeout", name)
+    if r.returncode != 0 or "failed to connect" in low:
+        code = _bt_error_code(text, "failed")
+        return _bt_result(False, mac, code, name)
+    ok, info = _bt_verify_connected(mac)
+    name = (info or {}).get("name") or name
+    if not ok:
+        return _bt_result(False, mac, "dropped", name)
+    return _bt_result(True, mac, "connected", name)
+
+
+def _bt_connect(mac):
+    return bool(_bt_connect_result(mac).get("ok"))
+
+
+def _bt_disconnect_result(mac):
+    mac = (mac or "").strip().upper()
+    if not _BT_MAC_RE.match(mac):
+        return _bt_result(False, mac, "invalid-mac", mac)
     info = _bt_device_info(mac)
-    return bool(info and info.get("connected"))
+    name = (info or {}).get("name") or mac
+    _pc(["bluetoothctl", "disconnect", mac], timeout=6.0)
+    info = _bt_device_info(mac)
+    name = (info or {}).get("name") or name
+    if info and info.get("connected"):
+        return _bt_result(False, mac, "disconnect-failed", name)
+    return _bt_result(True, mac, "disconnected", name)
 
 
 def _bt_disconnect(mac):
-    mac = (mac or "").strip().upper()
-    if not _BT_MAC_RE.match(mac):
-        return False
-    _pc(["bluetoothctl", "disconnect", mac], timeout=6.0)
-    info = _bt_device_info(mac)
-    return not bool(info and info.get("connected"))
+    return bool(_bt_disconnect_result(mac).get("ok"))
 
 
 def handle_control(action: str, arg: str = ""):
+    bt_result = None
     if action == "vol-up":
         _pc(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+"])
     elif action == "vol-down":
@@ -750,9 +860,9 @@ def handle_control(action: str, arg: str = ""):
             _bt_scan(5)
         return {"bt": powered, "devices": _bt_list_devices() if powered else [], "scanned": powered}
     elif action == "bt-connect" and arg:
-        _bt_connect(arg)
+        bt_result = _bt_connect_result(arg)
     elif action == "bt-disconnect" and arg:
-        _bt_disconnect(arg)
+        bt_result = _bt_disconnect_result(arg)
     elif action in ("bright-up", "bright-down"):
         _set_brightness_pct(_read_brightness() + (5 if action == "bright-up" else -5))
 
@@ -768,7 +878,10 @@ def handle_control(action: str, arg: str = ""):
     wifi = bool(r and r.stdout.strip() == "enabled")
     r = _pc(["bluetoothctl", "show"])
     bt = "Powered: yes" in (r.stdout if r else "")
-    return {"volume": vol, "muted": muted, "wifi": wifi, "bt": bt, "brightness": _read_brightness()}
+    status = {"volume": vol, "muted": muted, "wifi": wifi, "bt": bt, "brightness": _read_brightness()}
+    if bt_result is not None:
+        status["bt_result"] = bt_result
+    return status
 
 
 def handle_notes(cfg, action="list", arg=""):

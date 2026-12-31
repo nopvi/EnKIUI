@@ -942,6 +942,10 @@ class ForestMintApp:
             ctrl, listing = pair
             self._apply_control(ctrl)
             self._toast_bluetooth(action, arg, ctrl, listing)
+            if isinstance(listing, dict):
+                if isinstance(ctrl, dict) and isinstance(ctrl.get("bt_result"), dict):
+                    listing = dict(listing)
+                    listing["last_result"] = ctrl.get("bt_result")
             if cb is not None:
                 cb(listing if isinstance(listing, dict) else None)
 
@@ -955,13 +959,24 @@ class ForestMintApp:
         devices = listing.get("devices") if isinstance(listing, dict) else []
         want = str(arg or "").upper()
         dev = next((d for d in (devices or []) if str(d.get("mac") or "").upper() == want), None)
-        name = (dev or {}).get("name") or arg
+        res = ctrl.get("bt_result") if isinstance(ctrl, dict) else None
+        name = ((res or {}).get("name") if isinstance(res, dict) else "") or (dev or {}).get("name") or arg
         if action == "bt-connect":
-            ok = bool(dev and dev.get("connected"))
-            self.show_toast(f"Bluetooth: {name} connected" if ok else f"Could not connect to {name}")
+            ok = bool(res.get("ok")) if isinstance(res, dict) else bool(dev and dev.get("connected"))
+            if ok:
+                self.show_toast(f"Bluetooth: {name} connected")
+            elif isinstance(res, dict) and res.get("message"):
+                self.show_toast(res["message"])
+            else:
+                self.show_toast(f"Could not connect to {name}")
         elif action == "bt-disconnect":
-            ok = not bool(dev and dev.get("connected"))
-            self.show_toast(f"Bluetooth: {name} disconnected" if ok else f"Could not disconnect {name}")
+            ok = bool(res.get("ok")) if isinstance(res, dict) else not bool(dev and dev.get("connected"))
+            if ok:
+                self.show_toast(f"Bluetooth: {name} disconnected")
+            elif isinstance(res, dict) and res.get("message"):
+                self.show_toast(res["message"])
+            else:
+                self.show_toast(f"Could not disconnect {name}")
 
     def fetch_docker(self, cb):
         self._async(lambda: system.handle_docker("list"), cb, err=None)
