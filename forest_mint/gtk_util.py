@@ -26,6 +26,8 @@ ICON_FALLBACKS = {
     "theme": ["preferences-desktop-theme-symbolic", "preferences-desktop-symbolic",
               "applications-graphics-symbolic", "preferences-system-symbolic"],
     "hub": ["open-menu-symbolic", "emblem-system-symbolic"],
+    "snap": ["view-grid-symbolic", "window-new-symbolic", "preferences-system-windows-symbolic",
+             "view-app-grid-symbolic"],
     "power": ["system-shutdown-symbolic", "system-shutdown"],
     "apps": ["view-app-grid-symbolic", "view-grid-symbolic", "application-x-executable-symbolic"],
     "tune": ["applications-engineering-symbolic", "system-run-symbolic"],

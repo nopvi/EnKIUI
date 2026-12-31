@@ -764,6 +764,465 @@ class RecorderTests(unittest.TestCase):
             resolve("record", "bogus-mode")
 
 
+class SnapTests(unittest.TestCase):
+    def test_zone_box_respects_gaps_and_monitor_offset(self):
+        from forest_mint import snap
+        mon = {"id": 0, "x": 0, "y": 0, "width": 1920, "height": 1080,
+               "scale": 1.0, "reserved": [0, 0, 0, 0]}
+        left = snap.zone_box(mon, snap.DIRECT_ZONES["left"], outer_gap=14, inner_gap=6)
+        right = snap.zone_box(mon, snap.DIRECT_ZONES["right"], outer_gap=14, inner_gap=6)
+        self.assertEqual(left["x"], 14)
+        self.assertEqual(left["y"], 14)
+        self.assertEqual(left["h"], 1080 - 28)
+        self.assertEqual(left["x"] + left["w"] + 6, right["x"])
+        self.assertEqual(1920 - (right["x"] + right["w"]), 14)
+        self.assertEqual(left["w"], right["w"])
+        tl = snap.zone_box(mon, snap.DIRECT_ZONES["top-left"], 14, 6)
+        bl = snap.zone_box(mon, snap.DIRECT_ZONES["bottom-left"], 14, 6)
+        self.assertEqual(tl["y"] + tl["h"] + 6, bl["y"])
+        # Secondary monitor: position offset, HiDPI scale and reserved bar.
+        mon2 = {"id": 1, "x": 1920, "y": 0, "width": 2560, "height": 1440,
+                "scale": 2.0, "reserved": [40, 30, 0, 10]}
+        # Maximize is full-bleed: it fills the work area (respecting reserved
+        # exclusive zones) with no outer gap, like Windows 11.
+        box = snap.zone_box(mon2, snap.DIRECT_ZONES["max"], outer_gap=10, inner_gap=0)
+        self.assertEqual(box["x"], 1920 + 40)
+        self.assertEqual(box["y"], 30)
+        self.assertEqual(box["w"], 1280 - 40)
+        self.assertEqual(box["h"], 720 - 30 - 10)
+        mon3 = {"id": 0, "x": 0, "y": 0, "width": 1920, "height": 1080,
+                "scale": 1.0, "reserved": [54, 0, 0, 0]}
+        live_max = snap.zone_box(mon3, snap.DIRECT_ZONES["max"], 14, 6)
+        self.assertEqual(live_max, {"x": 54, "y": 0, "w": 1866, "h": 1080})
+        # A hyprbars title bar sits above Hyprland's content box: the visible
+        # outer frame fills the zone while the content box starts below the bar.
+        max_bar = snap.zone_box(mon3, snap.DIRECT_ZONES["max"], 14, 6, top_inset=32)
+        self.assertEqual(max_bar, {"x": 54, "y": 32, "w": 1866, "h": 1048})
+        left_bar = snap.zone_box(mon3, snap.DIRECT_ZONES["left"], 14, 6, top_inset=32)
+        self.assertEqual(left_bar, {"x": 68, "y": 46, "w": 916, "h": 1020})
+
+    def test_titlebar_inset_detection(self):
+        from forest_mint import snap, hyprland
+        outputs = {
+            "plugin:hyprbars:enabled": "bool: true\nset: true",
+            "plugin:hyprbars:bar_height": "int: 32\nset: true",
+        }
+        with mock.patch.object(hyprland, "hyprctl",
+                               side_effect=lambda *a, **k: outputs.get(a[-1], "")):
+            ctl = snap.SnapController()
+            self.assertEqual(ctl.top_inset(), 32)
+        with mock.patch.object(hyprland, "hyprctl", return_value=""):
+            ctl = snap.SnapController()
+            self.assertEqual(ctl.top_inset(), 0)
+        with mock.patch.object(hyprland, "hyprctl", return_value="bool: false\nset: true"):
+            ctl = snap.SnapController()
+            self.assertEqual(ctl.top_inset(), 0)
+
+    def test_zone_at_cursor_edges_corners_and_scaling(self):
+        from forest_mint import snap
+        mon = {"id": 0, "name": "eDP-1", "x": 0, "y": 0, "width": 1920,
+               "height": 1080, "scale": 1.0, "reserved": [54, 0, 0, 0]}
+        self.assertEqual(snap.zone_at_cursor({"x": 1918, "y": 500}, [mon])[0], "right")
+        self.assertEqual(snap.zone_at_cursor({"x": 3, "y": 500}, [mon])[0], "left")
+        self.assertEqual(snap.zone_at_cursor({"x": 900, "y": 2}, [mon])[0], "max")
+        self.assertEqual(snap.zone_at_cursor({"x": 2, "y": 2}, [mon])[0], "top-left")
+        self.assertEqual(snap.zone_at_cursor({"x": 1918, "y": 2}, [mon])[0], "top-right")
+        self.assertEqual(snap.zone_at_cursor({"x": 2, "y": 1078}, [mon])[0], "bottom-left")
+        self.assertEqual(snap.zone_at_cursor({"x": 1918, "y": 1078}, [mon])[0], "bottom-right")
+        self.assertIsNone(snap.zone_at_cursor({"x": 900, "y": 500}, [mon])[0])
+        # Secondary HiDPI monitor to the right: cursor coords are logical and
+        # offset by the monitor's x position.
+        mon2 = {"id": 1, "name": "DP-1", "x": 1920, "y": 0, "width": 3840,
+                "height": 2160, "scale": 2.0, "reserved": [0, 0, 0, 0]}
+        self.assertEqual(snap.zone_at_cursor({"x": 3839, "y": 500}, [mon2])[0], "right")
+        self.assertEqual(snap.zone_at_cursor({"x": 1922, "y": 500}, [mon2])[0], "left")
+        self.assertIsNone(snap.zone_at_cursor({"x": 2800, "y": 1078}, [mon2])[0])
+        self.assertEqual(snap.zone_at_cursor({"x": 3839, "y": 1078}, [mon2])[0], "bottom-right")
+
+    def test_resolve_zones_and_layouts(self):
+        from forest_mint import snap
+        self.assertEqual(snap.resolve_zone("left")["fw"], 0.5)
+        self.assertEqual(snap.resolve_zone("maximize")["id"], "max")
+        z = snap.resolve_zone("quarters:bottom-right")
+        self.assertEqual((z["fx"], z["fy"]), (0.5, 0.5))
+        self.assertIsNone(snap.resolve_zone("halves:center"))
+        self.assertTrue(snap.is_restore("restore"))
+        ids = [layout["id"] for layout in snap.SNAP_LAYOUTS]
+        self.assertEqual(len(ids), len(set(ids)))
+        for layout in snap.SNAP_LAYOUTS:
+            for zone in layout["zones"]:
+                self.assertIn(f"{layout['id']}:{zone['id']}", snap.ZONES)
+                self.assertGreaterEqual(zone["fx"], 0.0)
+                self.assertLessEqual(zone["fx"] + zone["fw"], 1.0 + 1e-9)
+                self.assertLessEqual(zone["fy"] + zone["fh"], 1.0 + 1e-9)
+
+    def test_snap_toggle_cycle_and_restore(self):
+        from forest_mint import snap, hyprland
+        mon = {"id": 0, "name": "eDP-1", "x": 0, "y": 0, "width": 1920,
+               "height": 1080, "scale": 1.0, "focused": True, "reserved": [0, 0, 0, 0]}
+        clients = [{
+            "address": "0xabc", "monitor": 0, "floating": True, "fullscreen": 0,
+            "at": [200, 150], "size": [1000, 700], "class": "kitty", "title": "kitty",
+        }]
+        calls = []
+
+        def fake_json(*args, **kwargs):
+            name = args[0] if args else ""
+            if name == "activewindow":
+                return dict(clients[0])
+            if name == "clients":
+                return [dict(c) for c in clients]
+            return None
+
+        def fake_lua(expr, timeout=1.5):
+            calls.append(expr)
+            if ".resize(" in expr:
+                clients[0]["size"] = [
+                    int(expr.split(" x = ")[1].split(",")[0]),
+                    int(expr.split(" y = ")[1].split(",")[0]),
+                ]
+            elif ".move(" in expr:
+                clients[0]["at"] = [
+                    int(expr.split(" x = ")[1].split(",")[0]),
+                    int(expr.split(" y = ")[1].split(",")[0]),
+                ]
+            return "ok"
+
+        with mock.patch.object(hyprland, "hyprctl_json", side_effect=fake_json), \
+             mock.patch.object(hyprland, "get_monitors", return_value=[mon]), \
+             mock.patch.object(hyprland, "dispatch_mode", return_value="lua"), \
+             mock.patch.object(hyprland, "lua_dispatch", side_effect=fake_lua):
+            ctl = snap.SnapController(top_inset=0)
+            ok, msg = ctl.snap("left")
+            self.assertTrue(ok, msg)
+            left = snap.zone_box(mon, snap.DIRECT_ZONES["left"])
+            self.assertEqual(clients[0]["at"], [left["x"], left["y"]])
+            self.assertEqual(clients[0]["size"], [left["w"], left["h"]])
+            # Same zone again toggles back to the original geometry.
+            ok, msg = ctl.snap("left")
+            self.assertTrue(ok, msg)
+            self.assertEqual(clients[0]["at"], [200, 150])
+            self.assertEqual(clients[0]["size"], [1000, 700])
+            # Cycling layouts keeps the original pre-snap geometry.
+            self.assertTrue(ctl.snap("quarters:top-left")[0])
+            ok, _ = ctl.snap("right")
+            self.assertTrue(ok)
+            right = snap.zone_box(mon, snap.DIRECT_ZONES["right"])
+            self.assertEqual(clients[0]["at"], [right["x"], right["y"]])
+            ok, _ = ctl.snap("restore")
+            self.assertTrue(ok)
+            self.assertEqual(clients[0]["at"], [200, 150])
+            self.assertEqual(clients[0]["size"], [1000, 700])
+            self.assertTrue(any("hl.dsp.window.resize" in c for c in calls))
+            self.assertTrue(any("hl.dsp.window.move" in c for c in calls))
+
+    def test_fullscreen_window_unsets_before_snap(self):
+        from forest_mint import snap, hyprland
+        mon = {"id": 0, "name": "eDP-1", "x": 0, "y": 0, "width": 1920,
+               "height": 1080, "scale": 1.0, "focused": True, "reserved": [0, 0, 0, 0]}
+        clients = [{
+            "address": "0xdef", "monitor": 0, "floating": True, "fullscreen": 1,
+            "at": [55, 33], "size": [1864, 1046], "class": "chrome", "title": "Chrome",
+        }]
+        calls = []
+
+        def fake_json(*args, **kwargs):
+            name = args[0] if args else ""
+            if name == "activewindow":
+                return dict(clients[0])
+            if name == "clients":
+                return [dict(c) for c in clients]
+            return None
+
+        def fake_lua(expr, timeout=1.5):
+            calls.append(expr)
+            if "fullscreen" in expr and '"unset"' in expr:
+                clients[0]["fullscreen"] = 0
+                clients[0]["at"] = [200, 150]
+                clients[0]["size"] = [1000, 700]
+            elif ".resize(" in expr:
+                clients[0]["size"] = [
+                    int(expr.split(" x = ")[1].split(",")[0]),
+                    int(expr.split(" y = ")[1].split(",")[0]),
+                ]
+            elif ".move(" in expr:
+                clients[0]["at"] = [
+                    int(expr.split(" x = ")[1].split(",")[0]),
+                    int(expr.split(" y = ")[1].split(",")[0]),
+                ]
+            return "ok"
+
+        with mock.patch.object(hyprland, "hyprctl_json", side_effect=fake_json), \
+             mock.patch.object(hyprland, "get_monitors", return_value=[mon]), \
+             mock.patch.object(hyprland, "dispatch_mode", return_value="lua"), \
+             mock.patch.object(hyprland, "lua_dispatch", side_effect=fake_lua):
+            ctl = snap.SnapController(top_inset=0)
+            # SUPER+ALT+Up on an already maximized window just restores it.
+            ok, msg = ctl.snap("max")
+            self.assertTrue(ok, msg)
+            self.assertTrue(calls and "fullscreen" in calls[0] and '"unset"' in calls[0])
+            self.assertEqual(clients[0]["fullscreen"], 0)
+            self.assertEqual(len(calls), 1)  # no resize/move for plain unmaximize
+            # Snapping a fullscreen window unsets it first, then applies the zone.
+            clients[0]["fullscreen"] = 1
+            calls.clear()
+            ok, msg = ctl.snap("right")
+            self.assertTrue(ok, msg)
+            self.assertIn('"unset"', calls[0])
+            right = snap.zone_box(mon, snap.DIRECT_ZONES["right"])
+            self.assertEqual(clients[0]["at"], [right["x"], right["y"]])
+            self.assertEqual(clients[0]["size"], [right["w"], right["h"]])
+
+    def test_arrow_windows_state_machine(self):
+        from forest_mint import snap, hyprland
+        mon = {"id": 0, "name": "eDP-1", "x": 0, "y": 0, "width": 1920,
+               "height": 1080, "scale": 1.0, "focused": True,
+               "reserved": [54, 0, 0, 0]}
+        clients = [{
+            "address": "0xabc", "monitor": 0, "floating": True, "fullscreen": 0,
+            "at": [600, 300], "size": [1000, 700], "class": "kitty", "title": "kitty",
+        }]
+
+        def fake_json(*args, **kwargs):
+            name = args[0] if args else ""
+            if name == "activewindow":
+                return dict(clients[0])
+            if name == "clients":
+                return [dict(c) for c in clients]
+            return None
+
+        def fake_lua(expr, timeout=1.5):
+            if ".resize(" in expr:
+                clients[0]["size"] = [
+                    int(expr.split(" x = ")[1].split(",")[0]),
+                    int(expr.split(" y = ")[1].split(",")[0]),
+                ]
+            elif ".move(" in expr:
+                clients[0]["at"] = [
+                    int(expr.split(" x = ")[1].split(",")[0]),
+                    int(expr.split(" y = ")[1].split(",")[0]),
+                ]
+            return "ok"
+
+        def box(zone):
+            return snap.zone_box(mon, snap.DIRECT_ZONES[zone])
+
+        def geom():
+            return {"x": clients[0]["at"][0], "y": clients[0]["at"][1],
+                    "w": clients[0]["size"][0], "h": clients[0]["size"][1]}
+
+        with mock.patch.object(hyprland, "hyprctl_json", side_effect=fake_json), \
+             mock.patch.object(hyprland, "get_monitors", return_value=[mon]), \
+             mock.patch.object(hyprland, "dispatch_mode", return_value="lua"), \
+             mock.patch.object(hyprland, "lua_dispatch", side_effect=fake_lua):
+            ctl = snap.SnapController(top_inset=0)
+            # Win+Left -> left half; Win+Up -> top-left quarter; Win+Up -> maximized.
+            self.assertTrue(ctl.arrow("left")[0])
+            self.assertEqual(geom(), box("left"))
+            self.assertTrue(ctl.arrow("up")[0])
+            self.assertEqual(geom(), box("top-left"))
+            self.assertTrue(ctl.arrow("up")[0])
+            self.assertEqual(geom(), box("max"))
+            self.assertEqual(box("max"), {"x": 54, "y": 0, "w": 1866, "h": 1080})
+            # Win+Down from maximized restores the original pre-snap size/place.
+            self.assertTrue(ctl.arrow("down")[0])
+            self.assertEqual(geom(), {"x": 600, "y": 300, "w": 1000, "h": 700})
+            # Win+Left then Win+Right: the opposite arrow restores first, the
+            # next press snaps right (Windows 11 behaviour).
+            self.assertTrue(ctl.arrow("left")[0])
+            self.assertEqual(geom(), box("left"))
+            self.assertTrue(ctl.arrow("right")[0])
+            self.assertEqual(geom(), {"x": 600, "y": 300, "w": 1000, "h": 700})
+            self.assertTrue(ctl.arrow("right")[0])
+            self.assertEqual(geom(), box("right"))
+            # Win+Left then Win+Down -> bottom-left quarter; Down again restores.
+            self.assertTrue(ctl.arrow("left")[0])
+            self.assertEqual(geom(), {"x": 600, "y": 300, "w": 1000, "h": 700})
+            self.assertTrue(ctl.arrow("left")[0])
+            self.assertTrue(ctl.arrow("down")[0])
+            self.assertEqual(geom(), box("bottom-left"))
+            self.assertTrue(ctl.arrow("up")[0])
+            self.assertEqual(geom(), box("left"))
+            # Full-width top/bottom halves (Win+Alt+Up/Down).
+            self.assertTrue(ctl.arrow("down")[0])
+            self.assertEqual(geom(), box("bottom-left"))
+            self.assertTrue(ctl.arrow("down")[0])
+            self.assertEqual(geom(), {"x": 600, "y": 300, "w": 1000, "h": 700})
+            self.assertTrue(ctl.snap("top")[0])
+            self.assertEqual(geom(), box("top"))
+            self.assertTrue(ctl.arrow("down")[0])
+            self.assertEqual(geom(), {"x": 600, "y": 300, "w": 1000, "h": 700})
+            self.assertFalse(ctl.arrow("bogus")[0])
+
+    def test_drag_snap_and_drag_restore_with_reposition(self):
+        from forest_mint import snap, hyprland
+        mon = {"id": 0, "name": "eDP-1", "x": 0, "y": 0, "width": 1920,
+               "height": 1080, "scale": 1.0, "focused": True,
+               "reserved": [54, 0, 0, 0]}
+        clients = [{
+            "address": "0xabc", "monitor": 0, "floating": True, "fullscreen": 0,
+            "at": [600, 300], "size": [1000, 700], "class": "kitty", "title": "kitty",
+        }]
+
+        def fake_json(*args, **kwargs):
+            name = args[0] if args else ""
+            if name == "clients":
+                return [dict(c) for c in clients]
+            return None
+
+        def fake_lua(expr, timeout=1.5):
+            if ".resize(" in expr:
+                clients[0]["size"] = [
+                    int(expr.split(" x = ")[1].split(",")[0]),
+                    int(expr.split(" y = ")[1].split(",")[0]),
+                ]
+            elif ".move(" in expr:
+                clients[0]["at"] = [
+                    int(expr.split(" x = ")[1].split(",")[0]),
+                    int(expr.split(" y = ")[1].split(",")[0]),
+                ]
+            return "ok"
+
+        baseline = {"x": 600, "y": 300, "w": 1000, "h": 700}
+        with mock.patch.object(hyprland, "hyprctl_json", side_effect=fake_json), \
+             mock.patch.object(hyprland, "get_monitors", return_value=[mon]), \
+             mock.patch.object(hyprland, "dispatch_mode", return_value="lua"), \
+             mock.patch.object(hyprland, "lua_dispatch", side_effect=fake_lua):
+            ctl = snap.SnapController(top_inset=0)
+            # User dragged the normal window to the right screen edge and let go.
+            clients[0]["at"] = [1500, 200]
+            ok, msg = ctl.finish_drag("0xabc", baseline, {"x": 1918, "y": 400})
+            self.assertTrue(ok, msg)
+            right = snap.zone_box(mon, snap.DIRECT_ZONES["right"])
+            self.assertEqual({"x": clients[0]["at"][0], "y": clients[0]["at"][1],
+                              "w": clients[0]["size"][0], "h": clients[0]["size"][1]}, right)
+            self.assertEqual(ctl.history["0xabc"]["prev"], baseline)
+            # Dragging the snapped window away from the edge restores the
+            # original size near the pointer, clamped into the work area.
+            clients[0]["at"] = [1100, 400]
+            ok, msg = ctl.finish_drag("0xabc", right, {"x": 700, "y": 500})
+            self.assertTrue(ok, msg)
+            self.assertEqual(clients[0]["size"], [1000, 700])
+            self.assertEqual(clients[0]["at"], [680, 380])
+            self.assertNotIn("0xabc", ctl.history)
+            # Dropping a normal window in the middle of the screen does nothing.
+            before = (list(clients[0]["at"]), list(clients[0]["size"]))
+            ok, msg = ctl.finish_drag("0xabc", baseline, {"x": 800, "y": 500})
+            self.assertTrue(ok, msg)
+            self.assertEqual((clients[0]["at"], clients[0]["size"]), before)
+            # Dragging to a corner snaps to that quarter; dropping the snapped
+            # window at another edge cycles zones while keeping the original prev.
+            clients[0]["at"] = [800, 400]
+            ok, msg = ctl.finish_drag("0xabc", baseline, {"x": 2, "y": 2})
+            self.assertTrue(ok, msg)
+            corner = snap.zone_box(mon, snap.DIRECT_ZONES["top-left"])
+            self.assertEqual([clients[0]["at"][0], clients[0]["at"][1]], [corner["x"], corner["y"]])
+            self.assertEqual(ctl.history["0xabc"]["prev"], baseline)
+            clients[0]["at"] = [1900, 300]
+            ok, msg = ctl.finish_drag("0xabc", corner, {"x": 900, "y": 1})
+            self.assertTrue(ok, msg)
+            self.assertEqual({"x": clients[0]["at"][0], "y": clients[0]["at"][1],
+                              "w": clients[0]["size"][0], "h": clients[0]["size"][1]},
+                             snap.zone_box(mon, snap.DIRECT_ZONES["max"]))
+            self.assertEqual(ctl.history["0xabc"]["prev"], baseline)
+
+    def test_drag_watcher_detects_move_and_settles(self):
+        from forest_mint import snap
+
+        class FakeCtl:
+            prog = None
+            internal = False
+
+            def __init__(self):
+                self.finished = []
+
+            def programmatic_box(self, addr, now):
+                return self.prog
+
+            def is_internal(self, addr, now):
+                return self.internal
+
+            def clear_programmatic(self, addr):
+                self.prog = None
+
+            def finish_drag(self, addr, baseline, cursor):
+                self.finished.append((addr, baseline, cursor))
+                return True, "ok"
+
+        ctl = FakeCtl()
+        watcher = snap.DragSnapWatcher(ctl, settle=0.3)
+        watcher._cursor = lambda: {"x": 1918, "y": 400}
+        win = {"address": "0x1", "floating": True, "fullscreen": 0,
+               "at": [600, 300], "size": [1000, 700]}
+        watcher._tick(win, now=1.0)  # baseline
+        watcher._tick(dict(win, at=[700, 300]), now=1.1)  # drag starts
+        moved = dict(win, at=[1500, 300])
+        watcher._tick(moved, now=1.2)
+        watcher._tick(moved, now=1.3)
+        self.assertEqual(ctl.finished, [])
+        watcher._tick(moved, now=1.6)
+        self.assertEqual(ctl.finished, [
+            ("0x1", {"x": 600, "y": 300, "w": 1000, "h": 700}, {"x": 1918, "y": 400})
+        ])
+        # A resize (size changes) must not be treated as a titlebar drag.
+        ctl.finished.clear()
+        watcher._tick(dict(moved, at=[1500, 300]), now=1.8)
+        watcher._tick(dict(moved, size=[1200, 700]), now=1.9)
+        watcher._tick(dict(moved, size=[1200, 700]), now=2.4)
+        self.assertEqual(ctl.finished, [])
+        # Programmatic snap moves issued by the daemon are ignored.
+        ctl.prog = {"x": 990, "y": 14, "w": 916, "h": 1052}
+        ctl.internal = False
+        watcher._tick({"address": "0x1", "floating": True, "fullscreen": 0,
+                       "at": [990, 14], "size": [916, 1052]}, now=2.5)
+        self.assertEqual(ctl.finished, [])
+
+    def test_snap_cli_and_panel_wiring(self):
+        try:
+            from forest_mint import app as app_mod
+        except Exception as exc:  # pragma: no cover - depends on GTK typelibs
+            self.skipTest(f"app import unavailable: {exc}")
+        from types import SimpleNamespace
+
+        def resolve(*argv):
+            cmd, *rest = argv
+            return app_mod._resolve_cli_command(SimpleNamespace(ipc=None, command=cmd, rest=rest))
+
+        self.assertEqual(resolve("snap"), "snap")
+        self.assertEqual(resolve("snap", "left"), "snap:left")
+        self.assertEqual(resolve("snap", "Top-Left"), "snap:top-left")
+        self.assertEqual(resolve("snap", "quarters:bottom-right"), "snap:quarters:bottom-right")
+        self.assertEqual(resolve("snap", "quarters", "bottom-right"), "snap:quarters:bottom-right")
+        self.assertEqual(resolve("snap", "arrow", "left"), "snap:arrow:left")
+        self.assertEqual(resolve("panel", "snap"), "open-panel:snap")
+
+        # snap_action routes arrow:* commands to the Windows arrow state machine.
+        class FakeSnap:
+            def __init__(self):
+                self.calls = []
+
+            def arrow(self, direction, target=None):
+                self.calls.append(("arrow", direction, target))
+                return True, "ok"
+
+            def snap(self, zone, target=None):
+                self.calls.append(("snap", zone, target))
+                return True, "ok"
+
+        dummy = object.__new__(app_mod.ForestMintApp)
+        dummy.snap = FakeSnap()
+        dummy.show_toast = lambda *a, **k: None
+        self.assertEqual(dummy.snap_action("arrow:left"), (True, "ok"))
+        self.assertEqual(dummy.snap_action("max"), (True, "ok"))
+        self.assertEqual(dummy.snap.calls, [
+            ("arrow", "left", None), ("snap", "max", None),
+        ])
+        src = (ROOT / "forest_mint" / "panels.py").read_text(encoding="utf-8")
+        self.assertIn("class SnapPanel", src)
+        self.assertIn('"snap": SnapPanel', src)
+        self.assertIn("Snap Layouts", src)
+
+
 class IPCTests(unittest.TestCase):
     def test_socket_roundtrip(self):
         from forest_mint import ipc
@@ -927,6 +1386,13 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("hl.on(\"hyprland.start\"", fragment)
         # Centered floating windows + optional hyprbars titlebar loader/config.
         self.assertIn("forest-mint-float-all-windows", fragment)
+        self.assertIn("SUPER + Z", fragment)
+        self.assertIn('snap left', fragment)
+        self.assertIn('snap top', fragment)
+        self.assertIn('snap arrow ', fragment)
+        self.assertIn('SUPER + CTRL + ', fragment)
+        self.assertIn("hl.unbind", fragment)
+        self.assertIn("snap max", fragment)
         self.assertIn("hyprbars", fragment)
         self.assertIn("add_button", fragment)
         # Regression: loading the plugin during config parse crashed Hyprland.

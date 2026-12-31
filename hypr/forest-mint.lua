@@ -6,6 +6,20 @@ local home = os.getenv("HOME")
 local bin = home .. "/.local/bin/forest-mint"
 local hyprbars_plugin = home .. "/.local/lib/hyprland/hyprbars.so"
 
+-- Magnetic edge/window snapping while dragging or resizing floating windows
+-- (Hyprland's native snapping; complements the Windows 11-style snap zones
+-- from `forest-mint snap` / SUPER + Z below).
+hl.config({
+    general = {
+        snap = {
+            enabled = true,
+            window_gap = 10,
+            monitor_gap = 10,
+            respect_gaps = true,
+        },
+    },
+})
+
 -- Autostart the Forest Mint daemon at login.  The daemon exits immediately if
 -- another instance is already listening on the IPC socket.
 hl.on("hyprland.start", function()
@@ -62,7 +76,10 @@ if hl.plugin.hyprbars then
                 icon_on_hover = false,
                 inactive_button_color = "rgba(9cc4b044)",
                 col = { text = "rgb(e6f4ea)" },
-                on_double_click = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })']],
+                -- Maximize/restore uses Forest Mint's Windows-style snap max:
+                -- it fills the whole work area edge-to-edge (no gaps) and
+                -- restores the previous geometry on a second click.
+                on_double_click = bin .. " snap max",
             },
         },
     })
@@ -81,7 +98,7 @@ if hl.plugin.hyprbars then
         fg_color = "rgb(061412)",
         size = 12,
         icon = "□",
-        action = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })']],
+        action = bin .. " snap max",
     })
 end
 
@@ -110,3 +127,26 @@ hl.bind("SUPER + ALT + R",     hl.dsp.exec_cmd(bin .. " panel hub"))
 hl.bind("SUPER + ALT + P",     hl.dsp.exec_cmd(bin .. " prefs"))
 hl.bind("SUPER + ALT + M",     hl.dsp.exec_cmd(bin .. " moss pet"))
 hl.bind("SUPER + ALT + comma", hl.dsp.exec_cmd(bin .. " panel volume"))
+
+-- Windows 11-style window snapping:
+--   SUPER + Z            snap layouts picker (halves, thirds, quadrants, focus)
+--   SUPER + arrows       Windows Aero Snap: Left/Right snap to the half,
+--                        Up maximizes, Down restores; from a snapped half,
+--                        Up/Down snap to the top/bottom quarter and the
+--                        opposite side arrow restores the pre-snap window.
+--   SUPER + ALT + arrows snap left/right/top/bottom half directly
+--   Drag a titlebar to a screen edge or corner to snap, drag a snapped
+--   window away to restore its previous size (handled by the daemon).
+--
+-- The base config binds SUPER + arrows to focus; replace those with the
+-- Windows snap keys and keep directional focus on SUPER + CTRL + arrows.
+for _, dir in ipairs({ "left", "right", "up", "down" }) do
+    pcall(hl.unbind, "SUPER + " .. dir)
+    hl.bind("SUPER + " .. dir,       hl.dsp.exec_cmd(bin .. " snap arrow " .. dir))
+    hl.bind("SUPER + CTRL + " .. dir, hl.dsp.focus({ direction = dir }))
+end
+hl.bind("SUPER + Z",           hl.dsp.exec_cmd(bin .. " snap"))
+hl.bind("SUPER + ALT + left",  hl.dsp.exec_cmd(bin .. " snap left"))
+hl.bind("SUPER + ALT + right", hl.dsp.exec_cmd(bin .. " snap right"))
+hl.bind("SUPER + ALT + up",    hl.dsp.exec_cmd(bin .. " snap top"))
+hl.bind("SUPER + ALT + down",  hl.dsp.exec_cmd(bin .. " snap bottom"))

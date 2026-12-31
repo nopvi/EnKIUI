@@ -5,6 +5,7 @@ the rail (or at the cursor for Moss's context menu / centred for the add-item
 dialogs).  Widgets use the generated CSS from ``themes.build_gtk_css``.
 """
 
+import math
 import os
 import time
 
@@ -25,8 +26,9 @@ from .gtk_util import (  # noqa: E402
     make_progress,
     make_status_dot,
 )
+from . import snap as snap_mod  # noqa: E402
 from .recorder import RECORDER_MODES, format_elapsed, mode_info  # noqa: E402
-from .themes import LAYOUT_PRESETS, THEME_PRESETS  # noqa: E402
+from .themes import LAYOUT_PRESETS, THEME_PRESETS, hex_to_rgb  # noqa: E402
 
 WIDGET_DEFS = [
     ("clock", "Clock"),
@@ -92,7 +94,16 @@ class PopoverBase(Gtk.Window):
         self.set_focus_on_map(bool(self.wants_keyboard))
         mon = self.monitor
         W, H = int(mon.get("width", 1920)), int(mon.get("height", 1080))
-        if self.anchor_mode == "cursor" and self.at:
+        if self.anchor_mode == "top-center":
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.TOP, True)
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.LEFT, True)
+            top_margin = max(24, int(H * 0.11))
+            win_w = int(self.default_width) + 24
+            GtkLayerShell.set_margin(self, GtkLayerShell.Edge.TOP, top_margin)
+            GtkLayerShell.set_margin(
+                self, GtkLayerShell.Edge.LEFT, max(8, (W - win_w) // 2)
+            )
+        elif self.anchor_mode == "cursor" and self.at:
             x = int(self.at[0])
             y = int(self.at[1])
             w = int(self.default_width)
@@ -200,6 +211,7 @@ class HubPanel(PopoverBase):
         except Exception:
             pass
         items = [
+            ("snap", "Snap Layouts", lambda: self.app.open_panel("snap")),
             ("brightness", "Brightness", lambda: self.app.open_panel("brightness")),
             ("play", "Play / Pause Media", self._media),
             ("docker", "Docker Containers", lambda: self.app.open_panel("docker")),
@@ -1215,8 +1227,188 @@ class InputPanel(PopoverBase):
         self.app.submit_input(kind, text)
 
 
+def _rounded_rect(cr, x, y, w, h, radius):
+    r = max(0.0, min(float(radius), w / 2.0, h / 2.0))
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -math.pi / 2.0, 0)
+    cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2.0)
+    cr.arc(x + r, y + h - r, r, math.pi / 2.0, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 3.0 * math.pi / 2.0)
+    cr.close_path()
+
+
+class SnapLayoutCard(Gtk.DrawingArea):
+    """A miniature monitor wireframe with clickable Windows 11-style zones."""
+
+    CARD_W = 138
+    CARD_H = 88
+    PAD = 9
+    ZONE_GAP = 4.0
+
+    def __init__(self, panel, layout):
+        super().__init__()
+        self.panel = panel
+        self.layout = layout
+        self.hover_zone = None
+        self._zones = self._compute_zones()
+        self.set_size_request(self.CARD_W, self.CARD_H)
+        self.add_events(
+            Gdk.EventMask.POINTER_MOTION_MASK
+            | Gdk.EventMask.LEAVE_NOTIFY_MASK
+            | Gdk.EventMask.BUTTON_PRESS_MASK
+        )
+        self.connect("draw", self._on_draw)
+        self.connect("motion-notify-event", self._on_motion)
+        self.connect("leave-notify-event", self._on_leave)
+        self.connect("button-press-event", self._on_click)
+
+    def _compute_zones(self):
+        x0 = float(self.PAD)
+        y0 = float(self.PAD)
+        aw = self.CARD_W - 2.0 * self.PAD
+        ah = self.CARD_H - 2.0 * self.PAD
+        gap = self.ZONE_GAP / 2.0
+        out = []
+        for z in self.layout.get("zones") or []:
+            fx, fy = float(z["fx"]), float(z["fy"])
+            fw, fh = float(z["fw"]), float(z["fh"])
+            x = x0 + fx * aw
+            y = y0 + fy * ah
+            w = fw * aw
+            h = fh * ah
+            if fx > 1e-6:
+                x += gap
+                w -= gap
+            if fx + fw < 1.0 - 1e-6:
+                w -= gap
+            if fy > 1e-6:
+                y += gap
+                h -= gap
+            if fy + fh < 1.0 - 1e-6:
+                h -= gap
+            out.append((z, x, y, max(1.0, w), max(1.0, h)))
+        return out
+
+    def _zone_at(self, x, y):
+        for z, zx, zy, zw, zh in reversed(self._zones):
+            if zx <= x <= zx + zw and zy <= y <= zy + zh:
+                return z
+        return None
+
+    def _on_motion(self, _w, event):
+        z = self._zone_at(event.x, event.y)
+        zid = z["id"] if z else None
+        if zid != self.hover_zone:
+            self.hover_zone = zid
+            self.queue_draw()
+            self.panel.set_hover(self.layout, z)
+        return False
+
+    def _on_leave(self, _w, _event):
+        if self.hover_zone is not None:
+            self.hover_zone = None
+            self.queue_draw()
+            self.panel.set_hover(None, None)
+        return False
+
+    def _on_click(self, _w, event):
+        if getattr(event, "button", 0) != 1:
+            return False
+        z = self._zone_at(event.x, event.y)
+        if z is None:
+            return False
+        self.panel.activate(self.layout, z)
+        return True
+
+    def _on_draw(self, _w, cr):
+        toks = self.panel.tokens or {}
+        ar, ag, ab = hex_to_rgb(toks.get("accent"), (156, 246, 200))
+        ar, ag, ab = ar / 255.0, ag / 255.0, ab / 255.0
+        w, h = float(self.CARD_W), float(self.CARD_H)
+        card_hot = self.hover_zone is not None
+
+        _rounded_rect(cr, 0.5, 0.5, w - 1.0, h - 1.0, 11.0)
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.075 if card_hot else 0.04)
+        cr.fill_preserve()
+        cr.set_source_rgba(ar, ag, ab, 0.55 if card_hot else 0.18)
+        cr.set_line_width(1.0)
+        cr.stroke()
+
+        for z, x, y, zw, zh in self._zones:
+            hot = z["id"] == self.hover_zone
+            _rounded_rect(cr, x, y, zw, zh, 5.0)
+            if hot:
+                cr.set_source_rgba(ar, ag, ab, 0.90)
+                cr.fill()
+            else:
+                cr.set_source_rgba(ar, ag, ab, 0.20)
+                cr.fill_preserve()
+                cr.set_source_rgba(ar, ag, ab, 0.34)
+                cr.set_line_width(1.0)
+                cr.stroke()
+        return False
+
+
+class SnapPanel(PopoverBase):
+    """Windows 11-style Snap Layouts picker (SUPER + Z)."""
+
+    name = "snap"
+    default_width = 454
+    wants_keyboard = True
+    anchor_mode = "top-center"
+
+    def __init__(self, app, at=None):
+        super().__init__(app, at)
+        self.tokens = getattr(app, "tokens", None) or {}
+        self.target_addr = str(getattr(app, "_snap_target", "") or "")
+
+        title_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        title = label("SNAP LAYOUTS", ("fm-sec-header",))
+        title.set_hexpand(True)
+        title_row.pack_start(title, True, True, 0)
+        title_row.pack_end(label("SUPER + Z", ("fm-hint",), xalign=1.0), False, False, 0)
+        self.outer.pack_start(title_row, False, False, 0)
+
+        target_label = str(getattr(app, "_snap_target_label", "") or "").strip()
+        sub = label(
+            f"Window: {target_label}" if target_label else "No focused window",
+            ("fm-hint",),
+        )
+        sub.set_ellipsize(3)
+        self.outer.pack_start(sub, False, False, 0)
+
+        grid = Gtk.Grid()
+        grid.set_row_spacing(8)
+        grid.set_column_spacing(8)
+        grid.set_column_homogeneous(True)
+        grid.set_row_homogeneous(True)
+        for idx, layout in enumerate(snap_mod.SNAP_LAYOUTS):
+            card = SnapLayoutCard(self, layout)
+            grid.attach(card, idx % 3, idx // 3, 1, 1)
+        self.outer.pack_start(grid, False, False, 0)
+
+        self.hint = label("Hover a zone and click to snap the focused window", ("fm-hint",))
+        self.outer.pack_start(self.hint, False, False, 0)
+
+    def set_hover(self, layout, zone):
+        try:
+            if zone is not None and layout is not None:
+                self.hint.set_text(f"{zone['label']}  •  {layout['label']}")
+            else:
+                self.hint.set_text("Hover a zone and click to snap the focused window")
+        except Exception:
+            pass
+
+    def activate(self, layout, zone):
+        zone_key = f"{layout['id']}:{zone['id']}"
+        target = self.target_addr
+        self.close()
+        self.app.snap_action(zone_key, target=target)
+
+
 PANEL_CLASSES = {
     "hub": HubPanel,
+    "snap": SnapPanel,
     "volume": VolumePanel,
     "brightness": BrightnessPanel,
     "wifi": WifiPanel,

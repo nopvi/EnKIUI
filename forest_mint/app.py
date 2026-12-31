@@ -25,7 +25,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from . import __version__, hyprland, media, smarthome, system, terminal  # noqa: E402
+from . import __version__, hyprland, media, smarthome, snap, system, terminal  # noqa: E402
 from . import ai as ai_mod  # noqa: E402
 from .config import (  # noqa: E402
     CACHE_DIR,
@@ -140,6 +140,12 @@ class ForestMintApp:
         self._rail_hidden = False
         self._active_monitor_pref = self.cfg.get("preferred_monitor", "primary")
         self._active_rail_pos = "right" if str(self.cfg.get("rail_position") or "left").lower() == "right" else "left"
+
+        # Windows 11-style snap layouts (floating window snapping)
+        self.snap = snap.SnapController()
+        self.snap_watcher = None
+        self._snap_target = ""
+        self._snap_target_label = ""
 
         # Toast
         self.toast = ""
@@ -2007,6 +2013,8 @@ class ForestMintApp:
             self.close_panel()
             if same:
                 return
+        if name == "snap":
+            self._capture_snap_target()
         try:
             panel = PANEL_CLASSES[name](self, at=at)
         except Exception as exc:
@@ -2019,6 +2027,30 @@ class ForestMintApp:
                 panel.present()
         except Exception:
             pass
+
+    def _capture_snap_target(self):
+        win = snap.active_window() or {}
+        self._snap_target = str(win.get("address") or "")
+        cls = str(win.get("class") or "").strip()
+        title = str(win.get("title") or "").strip()
+        self._snap_target_label = cls.replace("-", " ").title() if cls else title
+
+    def snap_action(self, zone, target=None):
+        zone = str(zone or "").strip()
+        if zone.startswith(("arrow:", "arrow ", "win:", "win ")):
+            if ":" in zone:
+                direction = zone.split(":", 1)[1]
+            else:
+                direction = zone.split(None, 1)[1]
+            ok, msg = self.snap.arrow(direction, target=(target or None))
+        else:
+            ok, msg = self.snap.snap(zone, target=(target or None))
+        if not ok:
+            text = str(msg or "Could not snap window")
+            if text.startswith("error:"):
+                text = text.split(":", 1)[1].strip()
+            self.show_toast(text[:1].upper() + text[1:] if text else "Could not snap window")
+        return ok, msg
 
     def open_input(self, kind):
         if self.panel is not None:
@@ -2194,7 +2226,19 @@ class ForestMintApp:
     # =====================================================================
     # IPC server / commands
     # =====================================================================
+    def _start_snap_watcher(self):
+        if self.snap_watcher is not None:
+            return
+        try:
+            if not hyprland.is_hyprland_running():
+                return
+            self.snap_watcher = snap.DragSnapWatcher(self.snap)
+            self.snap_watcher.start()
+        except Exception as exc:  # pragma: no cover - defensive
+            print(f"[forest-mint] snap drag watcher failed: {exc}")
+
     def _start_ipc_server(self):
+        self._start_snap_watcher()
         path = socket_path()
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -2343,6 +2387,16 @@ class ForestMintApp:
         if cmd.startswith("panel:"):
             self.open_panel(cmd.split(":", 1)[1].strip())
             return "ok"
+        if cmd in ("snap", "snap:panel", "snap:open"):
+            self.open_panel("snap")
+            return "ok"
+        if cmd.startswith("snap:"):
+            zone = cmd.split(":", 1)[1].strip()
+            if not zone:
+                self.open_panel("snap")
+                return "ok"
+            ok, msg = self.snap_action(zone)
+            return "ok" if ok else (msg or "error: could not snap window")
         if cmd.startswith("toast:"):
             self.show_toast(cmd.split(":", 1)[1])
             return "ok"
@@ -2440,6 +2494,11 @@ class ForestMintApp:
                 GLib.source_remove(sid)
             except Exception:
                 pass
+        try:
+            if self.snap_watcher is not None:
+                self.snap_watcher.stop()
+        except Exception:
+            pass
         self._timers = []
         for attr in ("_toast_timer", "_cfg_reload_timer"):
             sid = getattr(self, attr, None)
@@ -2538,7 +2597,7 @@ def _resolve_cli_command(args):
         return COMMAND_ALIASES[low]
     if low in ("panel", "open-panel"):
         if not args.rest:
-            raise SystemExit("usage: forest-mint panel <hub|recorder|volume|brightness|wifi|power|theme|widgets|docker|smarthome|moss|ai>")
+            raise SystemExit("usage: forest-mint panel <hub|snap|recorder|volume|brightness|wifi|power|theme|widgets|docker|smarthome|moss|ai>")
         return f"open-panel:{args.rest[0]}"
     if low in ("record", "rec", "screen-record"):
         parts = list(args.rest)
@@ -2567,6 +2626,11 @@ def _resolve_cli_command(args):
         if not args.rest:
             raise SystemExit("usage: forest-mint moss <status|walk|run|hop|dance|flip|berry|peekaboo|nap|return|roam|lock|disable|enable|pet|wake|sleep>")
         return f"moss:{args.rest[0]}"
+    if low == "snap":
+        if not args.rest:
+            return "snap"
+        parts = [str(part).strip().lower() for part in args.rest if str(part).strip()]
+        return "snap:" + ":".join(parts) if parts else "snap"
     if low == "focus":
         sub = args.rest[0] if args.rest else "toggle"
         return f"focus:{sub}"
@@ -2587,8 +2651,13 @@ def _print_commands():
         "  forest-mint toggle-widgets     hide/show the desktop HUD widgets\n"
         "  forest-mint toggle-moss        hide/show the Moss companion\n"
         "  forest-mint toggle-rail        hide/show the side rail\n"
-        "  forest-mint panel <name>       open a panel: hub, recorder, volume, brightness, wifi,\n"
-        "                                 power, theme, widgets, docker, smarthome, moss, ai\n"
+        "  forest-mint panel <name>       open a panel: hub, snap, recorder, volume, brightness,\n"
+        "                                 wifi, power, theme, widgets, docker, smarthome, moss, ai\n"
+        "  forest-mint snap               open the Windows 11-style Snap Layouts picker\n"
+        "  forest-mint snap <zone>        snap the focused window: left, right, top, bottom,\n"
+        "                                 top-left, top-right, bottom-left, bottom-right,\n"
+        "                                 left-third, center-third, right-third, max, restore\n"
+        "  forest-mint snap arrow <dir>   Windows-style key press: left, right, up, down\n"
         "  forest-mint record [audio]     screen record with audio: mute | system | both, or\n"
         "                                 stop | pause | resume | status | toggle | panel\n"
         "  forest-mint input <kind>       open the add-item input: todo, note, agenda\n"
@@ -2641,6 +2710,9 @@ def main(argv=None):
         if not ok:
             print(f"forest-mint: daemon is not running ({reply}). Start it with: forest-mint --daemon",
                   file=sys.stderr)
+            return 1
+        if str(reply).startswith("error:"):
+            print(reply, file=sys.stderr)
             return 1
         if cli_cmd == "status":
             print(reply)

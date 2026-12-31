@@ -25,6 +25,7 @@ window — while replacing every GNOME API with Hyprland / Wayland-native integr
 | GNOME weather / calendar | Open-Meteo (urllib), local ICS calendar, GitHub contributions, RSS |
 | GNOME settings app | `forest-mint-prefs` (4-tab GTK 3 preferences window) |
 | GNOME window drag / titlebar | centered floating window rule + `hyprbars` titlebars (drag with left mouse, close/maximize buttons, double-click maximize) |
+| Windows 11 Snap Layouts | `SUPER + Z` picker, `SUPER + arrows` Aero Snap, `SUPER + ALT + arrows` halves, drag titlebar to edges/corners, drag snapped window out to restore, `forest-mint snap` CLI |
 
 The port is completely independent of any other shell/bar you may be running: it does not
 modify or restart your existing bars, notifications daemons, wallpaper daemon or Hyprland
@@ -198,10 +199,45 @@ preferences, control hub (the three-dot button), power menu and app drawer. Swit
 preferences or with `rail_position: "right"`; the rail reserves a 54 px exclusive zone so
 tiled windows never sit under it.
 
+### Window snapping (Windows 11 style)
+
+Because Forest Mint opens every window as a centered floating window, it ships a Windows
+11-style **Snap Layouts** picker: press `SUPER + Z` (or click **Snap Layouts** in the
+control hub) to choose among two columns, three columns, four quadrants, left/right focus
+layouts and a two-thirds split. Hover a zone in the miniature layout and click it to snap
+the focused window there. Pressing the same shortcut/zone again restores the window's
+previous size and position; clicking a different zone keeps the original size for restore.
+
+The same Windows 11 behaviour is available from the keyboard. `SUPER + Left/Right` snaps
+the focused window to that half, and pressing the opposite side arrow restores the pre-snap
+window. `SUPER + Up` maximizes, or from a half-snapped window moves it into the top-left /
+top-right quarter and then to maximized; `SUPER + Down` steps down through halves, quarters
+and finally restores the original size. Maximized windows fill the whole work area
+edge-to-edge with no outer gap (the rail's reserved 54 px is respected), with the title bar
+inside the work area. `SUPER + ALT + Left/Right/Up/Down` snaps directly to the left, right,
+top or bottom half. Directional focus remains available on `SUPER + CTRL + arrows`.
+
+**Drag to snap / drag out to restore:** drag a window by its title bar to a screen edge or
+corner and release — left/right edges snap to that half, the top edge maximizes, and corners
+snap to the corresponding quarter. Dragging a snapped or maximized window away from its
+edge restores its previous size near the pointer; dropping it on another edge keeps the
+original restore size. The title bar maximize button and double-click also use the
+full-bleed maximize/restore action. A small daemon watcher detects title-bar drops (it polls
+the focused window geometry over Hyprland's local command socket) and resolves them with
+`forest-mint snap`'s zone rules; the fragment also enables Hyprland's native magnetic
+snapping (`general.snap`) so floating windows align to monitors and each other while
+dragging or resizing.
+
 ### Keybinds (installed fragment)
 
 | Binding | Action |
 | --- | --- |
+| `SUPER + Z` | open the Snap Layouts picker |
+| `SUPER + Left / Right` | snap left/right half; opposite arrow restores |
+| `SUPER + Up / Down` | maximize, quarters/halves, or restore (Windows 11 flow) |
+| `SUPER + ALT + Left / Right` | snap the focused window to the left/right half |
+| `SUPER + ALT + Up / Down` | snap the focused window to the top/bottom half |
+| `SUPER + CTRL + Left / Right / Up / Down` | move focus in that direction |
 | `SUPER + ALT + A` | toggle AI assistant panel |
 | `SUPER + ALT + F` | toggle focus timer |
 | `SUPER + ALT + H` | hide/show HUD widgets |
@@ -220,8 +256,14 @@ newline-terminated commands:
 ```bash
 forest-mint --daemon             # run the HUD + rail daemon
 forest-mint status               # JSON status
-forest-mint panel hub            # hub | recorder | volume | brightness | wifi | power | theme
-                                 # widgets | docker | smarthome | moss | ai
+forest-mint panel hub            # hub | snap | recorder | volume | brightness | wifi | power
+                                 # theme | widgets | docker | smarthome | moss | ai
+forest-mint snap                 # open the Snap Layouts picker (SUPER + Z)
+forest-mint snap left            # snap focused window: left, right, top, bottom, top-left,
+                                 # top-right, bottom-left, bottom-right, left-third,
+                                 # center-third, right-third, max, restore
+forest-mint snap arrow left      # Windows 11 arrow-key action: left, right, up, down
+forest-mint snap quarters:top-left  # any layout zone: <layout>:<zone>
 forest-mint record               # open the Screen Record panel (Mute / System / System + mic)
 forest-mint record mute          # start recording: mute | system | both (System + mic)
 forest-mint record pause         # pause/resume/toggle-stop: pause, resume, toggle, stop, status
