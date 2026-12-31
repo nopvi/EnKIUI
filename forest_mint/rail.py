@@ -104,10 +104,11 @@ class RailWindow(Gtk.Window):
         # A viewport-like scrolled window stops the content's natural height
         # from forcing the layer surface taller than the usable monitor area
         # (which would push the bottom buttons off-screen under a top bar).
-        # Scrollbars stay hidden; the content is sized to fit in normal use.
+        # The overlay scrollbar stays hidden while content fits and only shows
+        # when many tray/running-app icons need scrolling.
         sw = Gtk.ScrolledWindow()
         add_class(sw, "fm-rail-scroll")
-        sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.NEVER)
+        sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         sw.set_shadow_type(Gtk.ShadowType.NONE)
         sw.set_overlay_scrolling(True)
         sw.set_propagate_natural_height(False)
@@ -154,6 +155,18 @@ class RailWindow(Gtk.Window):
         self.apps_box.set_halign(Gtk.Align.CENTER)
         inner.pack_start(self.apps_box, False, False, 0)
         self._app_buttons = []
+
+        # System tray (StatusNotifierItem background applications)
+        self.tray_sep = Gtk.Box()
+        add_class(self.tray_sep, "fm-divider")
+        self.tray_sep.set_margin_start(8)
+        self.tray_sep.set_margin_end(8)
+        self.tray_sep.set_no_show_all(True)
+        inner.pack_start(self.tray_sep, False, False, 0)
+        self.tray_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.tray_box.set_halign(Gtk.Align.CENTER)
+        inner.pack_start(self.tray_box, False, False, 0)
+        self._tray_sig = None
 
         # Spacer
         inner.pack_start(Gtk.Box(), True, True, 0)
@@ -454,6 +467,74 @@ class RailWindow(Gtk.Window):
             btn.set_halign(Gtk.Align.CENTER)
             self.apps_box.pack_start(btn, False, False, 0)
             btn.show_all()  # show the icon too (added after rail.show_all())
+
+    def _on_tray_button_press(self, _widget, event, item):
+        try:
+            if event.type == Gdk.EventType.BUTTON_PRESS and event.button == 3:
+                self.app.tray_context(item)
+                return True
+        except Exception:
+            pass
+        return False
+
+    def update_tray(self, items):
+        items = [it for it in (items or [])
+                 if not getattr(it, "closed", False)
+                 and str(getattr(it, "status", "Active") or "").lower() != "passive"]
+        sig = tuple(
+            (
+                id(it),
+                getattr(it, "rev", 0),
+                getattr(it, "icon_name", ""),
+                getattr(it, "status", ""),
+                getattr(it, "title", ""),
+                getattr(it, "item_is_menu", False),
+                len(getattr(it, "icon_pixmap", []) or []),
+            )
+            for it in items
+        )
+        if getattr(self, "_tray_sig", None) == sig:
+            return
+        self._tray_sig = sig
+        for child in list(self.tray_box.get_children()):
+            child.destroy()
+        for item in items:
+            btn = Gtk.Button()
+            add_class(btn, "fm-rail-btn", "fm-rail-tray-btn")
+            attention = str(getattr(item, "status", "") or "") == "NeedsAttention"
+            if attention:
+                add_class(btn, "fm-rail-tray-btn-attention")
+            btn.set_relief(Gtk.ReliefStyle.NONE)
+            btn.set_can_focus(False)
+            btn.set_halign(Gtk.Align.CENTER)
+            pixbuf = None
+            try:
+                pixbuf = item.pixbuf(18)
+            except Exception:
+                pixbuf = None
+            if pixbuf is not None:
+                img = Gtk.Image.new_from_pixbuf(pixbuf)
+            else:
+                icon_name = str(getattr(item, "icon_name", "") or "")
+                img = icon_image([icon_name, "application-x-executable-symbolic",
+                                  "application-x-executable"], 17)
+            btn.add(img)
+            tip = ""
+            try:
+                tip = item.tooltip_text()
+            except Exception:
+                tip = str(getattr(item, "title", "") or getattr(item, "item_id_prop", "") or "Tray")
+            btn.set_tooltip_text(tip)
+            btn.connect("clicked", lambda _b, it=item: self.app.tray_activate(it))
+            btn.connect("button-press-event", self._on_tray_button_press, item)
+            self.tray_box.pack_start(btn, False, False, 0)
+            btn.show_all()
+        if items:
+            self.tray_sep.show()
+            self.tray_box.show()
+        else:
+            self.tray_sep.hide()
+            self.tray_box.hide()
 
     def refresh_theme(self):
         try:

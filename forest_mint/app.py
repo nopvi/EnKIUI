@@ -50,6 +50,7 @@ from .panels import (  # noqa: E402
     PANEL_CLASSES,
     AiPanel,
     InputPanel,
+    TrayMenuPanel,
 )
 from .rail import RailWindow  # noqa: E402
 from .themes import (  # noqa: E402
@@ -100,6 +101,7 @@ class ForestMintApp:
         self._ipc_conn = None
         self._notif_proc = None
         self._notif_thread = None
+        self.tray = None
 
         # ------------------------------------------------------------ config
         self.cfg = load_config()
@@ -423,6 +425,11 @@ class ForestMintApp:
             self.rail.update_hyprland(self.data["hyprland"])
         if self.recorder is not None:
             self.rail.update_recorder(self.recorder.status())
+        if self.tray is not None:
+            try:
+                self.rail.update_tray(self.tray.items_snapshot())
+            except Exception:
+                pass
         self.rail.show_all()
         if self._rail_hidden:
             self.rail.hide()
@@ -2000,6 +2007,29 @@ class ForestMintApp:
     def focus_client(self, addr):
         hyprland.focus_window(addr)
 
+    def tray_activate(self, item):
+        if item is None:
+            return
+        try:
+            if item.item_is_menu and item.has_menu():
+                self.open_tray_menu(item)
+                return
+            if not item.activate() and item.has_menu():
+                self.open_tray_menu(item)
+        except Exception as exc:
+            print(f"[forest-mint] tray activate failed: {exc}")
+
+    def tray_context(self, item):
+        if item is None:
+            return
+        try:
+            if item.has_menu():
+                self.open_tray_menu(item)
+            elif not item.context_menu():
+                item.secondary_activate()
+        except Exception as exc:
+            print(f"[forest-mint] tray context failed: {exc}")
+
     def power_action(self, action):
         self.close_panel()
         hyprland.power_action(action)
@@ -2064,6 +2094,26 @@ class ForestMintApp:
             panel.show_all()
             if getattr(panel, "wants_keyboard", False):
                 panel.present()
+        except Exception:
+            pass
+
+    def open_tray_menu(self, item):
+        if item is None:
+            return
+        if self.panel is not None:
+            same = (getattr(self.panel, "name", None) == "tray-menu"
+                    and getattr(self.panel, "item", None) is item)
+            self.close_panel()
+            if same:
+                return
+        try:
+            panel = TrayMenuPanel(self, item)
+        except Exception as exc:
+            print(f"[forest-mint] failed to open tray menu: {exc}")
+            return
+        self.panel = panel
+        try:
+            panel.show_all()
         except Exception:
             pass
 
@@ -2254,7 +2304,33 @@ class ForestMintApp:
 
         self._add_timer(feed_sec, feed_loop)
         self._add_timer(2, self._hypr_loop)
+        self._start_tray()
         self._start_notif_monitor()
+
+    def _start_tray(self):
+        if self.tray is not None:
+            return
+        try:
+            from .tray import TrayManager
+            self.tray = TrayManager(self._on_tray_change)
+            self.tray.start()
+        except Exception as exc:
+            print(f"[forest-mint] tray unavailable: {exc}")
+            self.tray = None
+
+    def _on_tray_change(self, items):
+        if self._quitting:
+            return
+        if self.rail is not None:
+            try:
+                self.rail.update_tray(items)
+            except Exception as exc:
+                print(f"[forest-mint] tray update failed: {exc}")
+        p = self.panel
+        if p is not None and getattr(p, "name", None) == "tray-menu":
+            item = getattr(p, "item", None)
+            if item is not None and getattr(item, "closed", False):
+                self.close_panel()
 
     def _hypr_loop(self):
         if self._quitting:
@@ -2550,6 +2626,12 @@ class ForestMintApp:
         self._stop_notif_monitor()
         try:
             self.recorder.shutdown()
+        except Exception:
+            pass
+        try:
+            if self.tray is not None:
+                self.tray.stop()
+                self.tray = None
         except Exception:
             pass
         try:

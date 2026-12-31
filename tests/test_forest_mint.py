@@ -241,6 +241,118 @@ class BluetoothTests(unittest.TestCase):
         self.assertIn('self.bt_btn.connect("clicked", lambda _b: self.app.open_panel("bluetooth"))', rail_src)
 
 
+class TrayTests(unittest.TestCase):
+    def test_split_item_spec(self):
+        if not HAVE_GTK:
+            self.skipTest("Gtk unavailable")
+        from forest_mint.tray import split_item_spec
+        self.assertEqual(split_item_spec(":1.42/StatusNotifierItem"),
+                         (":1.42", "/StatusNotifierItem"))
+        self.assertEqual(split_item_spec("org.kde.StatusNotifierItem-9-1"),
+                         ("org.kde.StatusNotifierItem-9-1", "/StatusNotifierItem"))
+        self.assertEqual(split_item_spec("/Custom/Path"), ("", "/Custom/Path"))
+        self.assertEqual(split_item_spec(""), ("", ""))
+
+    def test_normalize_layout_and_pixmaps(self):
+        if not HAVE_GTK:
+            self.skipTest("Gtk unavailable")
+        from forest_mint import tray
+        layout = tray.normalize_layout_node((0, {"children-display": "submenu"}, [
+            (7, {"label": "Open", "enabled": True}, []),
+            (8, {"type": "separator"}, []),
+            (9, {"label": "Quit"}, []),
+        ]))
+        self.assertEqual(layout["id"], 0)
+        self.assertEqual(layout["props"]["children-display"], "submenu")
+        self.assertEqual([c["id"] for c in layout["children"]], [7, 8, 9])
+        self.assertEqual(layout["children"][0]["props"]["label"], "Open")
+
+        w, h = 2, 1
+        # Two ARGB32 pixels (network byte order) -> RGBA bytes.
+        raw = bytes([255, 10, 20, 30, 128, 40, 50, 60])
+        pb = tray._argb_to_rgba_pixbuf(w, h, raw)
+        self.assertIsNotNone(pb)
+        self.assertEqual((pb.get_width(), pb.get_height()), (2, 1))
+        px = bytes(pb.get_pixels())
+        self.assertEqual(px[:4], bytes([10, 20, 30, 255]))
+        self.assertEqual(px[4:8], bytes([40, 50, 60, 128]))
+
+        fitted = tray.fit_pixbuf(pb, 1)
+        self.assertEqual((fitted.get_width(), fitted.get_height()), (8, 4))
+
+    def test_name_pixbuf_reads_icon_theme_path_file(self):
+        if not HAVE_GTK:
+            self.skipTest("Gtk unavailable")
+        from gi.repository import GdkPixbuf
+        from forest_mint import tray
+        with tempfile.TemporaryDirectory() as td:
+            pb = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 32, 32)
+            pb.fill(0x336699ff)
+            path = os.path.join(td, "my-tray-icon.png")
+            pb.savev(path, "png", [], [])
+            fake = object.__new__(tray.TrayItem)
+            fake.icon_theme_path = td
+            with mock.patch.object(tray.TrayItem, "_remember_icon_theme_path", lambda self: None):
+                got = fake._name_pixbuf("my-tray-icon", 16)
+            self.assertIsNotNone(got)
+            self.assertLessEqual(max(got.get_width(), got.get_height()), 16)
+
+    def test_existing_watcher_sync_and_wiring(self):
+        if not HAVE_GTK:
+            self.skipTest("Gtk unavailable")
+        from gi.repository import GLib
+        from forest_mint import tray
+        changes = []
+
+        class FakeItem:
+            def __init__(self, manager, bus_name, path, item_id):
+                self.manager = manager
+                self.bus_name = bus_name
+                self.path = path
+                self.id = item_id
+                self.closed = False
+                self.rev = 0
+                self.status = "Active"
+                self.icon_name = ""
+                self.title = ""
+                self.item_is_menu = False
+                self.icon_pixmap = []
+                self.item_id_prop = item_id
+
+            def close(self):
+                self.closed = True
+
+        manager = tray.TrayManager(on_change=lambda items: changes.append(items))
+        with mock.patch.object(tray, "TrayItem", FakeItem):
+            manager._sync_existing_items(GLib.Variant(
+                "as", ["org.kde.StatusNotifierItem-1-1/StatusNotifierItem"]))
+            self.assertEqual(len(manager.items_snapshot()), 1)
+            self.assertEqual(manager.items_snapshot()[0].bus_name,
+                             "org.kde.StatusNotifierItem-1-1")
+            first = manager.items_snapshot()[0]
+            manager._sync_existing_items(GLib.Variant("as", []))
+            self.assertEqual(manager.items_snapshot(), [])
+            self.assertTrue(first.closed)
+        self.assertGreaterEqual(len(changes), 2)
+
+        # Resolve bare and path-qualified RegisterStatusNotifierItem service args.
+        self.assertEqual(manager._resolve_service(":1.5", ":1.5"),
+                         (":1.5", "/StatusNotifierItem"))
+        self.assertEqual(manager._resolve_service("/Menu", ":1.5"),
+                         (":1.5", "/Menu"))
+        self.assertEqual(manager._resolve_service(":1.7/Custom", ":1.7"),
+                         (":1.7", "/Custom"))
+
+        panels_src = (ROOT / "forest_mint" / "panels.py").read_text(encoding="utf-8")
+        rail_src = (ROOT / "forest_mint" / "rail.py").read_text(encoding="utf-8")
+        app_src = (ROOT / "forest_mint" / "app.py").read_text(encoding="utf-8")
+        self.assertIn("class TrayMenuPanel", panels_src)
+        self.assertIn("def update_tray", rail_src)
+        self.assertIn("self.app.tray_activate(it)", rail_src)
+        self.assertIn("def _start_tray", app_src)
+        self.assertIn("def open_tray_menu", app_src)
+
+
 class ThemeTests(unittest.TestCase):
     def test_all_presets_resolve(self):
         from forest_mint.themes import THEME_PRESETS, resolve_theme_tokens

@@ -22,6 +22,7 @@ window — while replacing every GNOME API with Hyprland / Wayland-native integr
 | PulseAudio/PipeWire GNOME volume/brightness | `wpctl` / `pactl` and `brightnessctl` |
 | GNOME network / Bluetooth menus | `nmcli`, `bluetoothctl`, popovers in the rail |
 | GNOME notifications | `swaync` (`swaync-client`) and a D-Bus eavesdrop fallback |
+| GNOME Shell tray / AppIndicator icons | built-in `org.kde.StatusNotifierWatcher` + SNI host in the rail, with DBusMenu popovers |
 | GNOME weather / calendar | Open-Meteo (urllib), local ICS calendar, GitHub contributions, RSS |
 | GNOME settings app | `forest-mint-prefs` (4-tab GTK 3 preferences window) |
 | GNOME window drag / titlebar | centered floating window rule + `hyprbars` titlebars (drag with left mouse, close/maximize buttons, double-click maximize) |
@@ -182,9 +183,11 @@ The uninstaller stops the daemon, removes only files installed by `install.sh`, 
   pets/wakes, double-click feeds a berry, right-click opens the pet menu, drag to move it
   around (it docks by default). Other species remain available in preferences.
 - **Side rail**: show desktop, numbered workspace buttons **1–6** above the running-window
-  app icons, rotated label, date/time, quick controls (mic, volume, Wi-Fi, Bluetooth,
-  battery), preferences, hub, power and app drawer. Clicking a number switches workspace;
-  clicking an app icon focuses that window.
+  app icons and background-app tray icons, rotated label, date/time, quick controls (mic,
+  volume, Wi-Fi, Bluetooth, battery), preferences, hub, power and app drawer. Clicking a
+  number switches workspace; clicking an app icon focuses that window. The tray icons come
+  from `org.kde.StatusNotifierItem` apps (Discord, Spotify, nm-applet, Blueman, Chrome
+  indicators, …): left click activates the app, right click opens its DBusMenu as a popover.
 
 Every HUD widget that accepts clicks is click-through elsewhere: the layer surface uses an
 input shape limited to interactive regions and Moss, so window clicks pass straight to the
@@ -193,7 +196,8 @@ desktop.
 ### Rail (left or right edge)
 
 Show desktop (toggles an empty special workspace), numbered workspace buttons **1–6** above
-the running window icons, vertical label (click → control hub), compact date/time, AI mic,
+the running window icons, background-app tray icons (StatusNotifierItem / AppIndicator),
+vertical label (click → control hub), compact date/time, AI mic,
 volume (click popover, scroll to adjust), Wi-Fi popover, Bluetooth popover (power toggle, scan and device picker), battery,
 preferences, control hub (the three-dot button), power menu and app drawer. Switch the edge in
 preferences or with `rail_position: "right"`; the rail reserves a 54 px exclusive zone so

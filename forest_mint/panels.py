@@ -1569,6 +1569,95 @@ class SnapPanel(PopoverBase):
         self.app.snap_action(zone_key, target=target)
 
 
+# --------------------------------------------------------------------- tray
+class TrayMenuPanel(PopoverBase):
+    """DBusMenu (com.canonical.dbusmenu) popover for a tray item."""
+
+    name = "tray-menu"
+    default_width = 232
+
+    def __init__(self, app, item, at=None):
+        super().__init__(app, at)
+        self.item = item
+        self.menu = item.get_menu() if item is not None else None
+        title = item.icon_label() if item is not None else "Tray"
+        hdr, _ = self.header(title, [])
+        self.outer.pack_start(hdr, False, False, 0)
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        sw, self.list_box = self.scroll_box(360)
+        self.outer.pack_start(sw, False, False, 0)
+        self.render()
+
+    def render(self):
+        clear_container(self.list_box)
+        if self.menu is None:
+            self.list_box.pack_start(label("No menu available", ("fm-sub",)), False, False, 0)
+            self.list_box.show_all()
+            return
+        try:
+            self.menu.about_to_show(0)
+            layout = self.menu.get_layout(0)
+        except Exception:
+            layout = None
+        children = (layout or {}).get("children") or []
+        added = self._add_nodes(children, 0)
+        if not added:
+            self.list_box.pack_start(label("No menu items", ("fm-sub",)), False, False, 0)
+        self.list_box.show_all()
+
+    def _add_nodes(self, nodes, depth, state=None):
+        if state is None:
+            state = {"added": 0, "pending_sep": False}
+        for node in nodes or []:
+            props = node.get("props") or {}
+            if props.get("visible", True) is False:
+                continue
+            kind = str(props.get("type") or "standard")
+            children = node.get("children") or []
+            if kind == "separator":
+                if state["added"]:
+                    state["pending_sep"] = True
+                continue
+            if state["pending_sep"]:
+                sep = Gtk.Box()
+                add_class(sep, "fm-divider")
+                sep.set_margin_top(3)
+                sep.set_margin_bottom(3)
+                self.list_box.pack_start(sep, False, False, 0)
+                state["pending_sep"] = False
+            raw_label = str(props.get("label") or "")
+            # GTK DBusMenu labels use '_' for mnemonics and '__' for a literal '_'.
+            text = raw_label.replace("__", "\x00").replace("_", "").replace("\x00", "_")
+            if kind in ("checkbox", "radio"):
+                checked = int(props.get("toggle-state") or 0) == 1
+                text = ("✓ " if checked else "   ") + text
+            if not text:
+                text = "—" if not children else "Submenu"
+            if depth > 0:
+                text = ("   " * depth) + text
+            if children:
+                heading = label(text, ("fm-sub",))
+                heading.set_margin_top(4)
+                self.list_box.pack_start(heading, False, False, 0)
+                state["added"] += 1
+                self._add_nodes(children, depth + 1, state)
+                continue
+            item_id = node.get("id", 0)
+            btn = item_button(text, (lambda i=item_id: self._click(i)))
+            if props.get("enabled", True) is False:
+                btn.set_sensitive(False)
+            self.list_box.pack_start(btn, False, False, 0)
+            state["added"] += 1
+        return state["added"]
+
+    def _click(self, item_id):
+        menu = self.menu
+        if menu is None:
+            return
+        self.close()
+        menu.event(item_id, "clicked", GLib.Variant("i", 0))
+
+
 PANEL_CLASSES = {
     "hub": HubPanel,
     "snap": SnapPanel,

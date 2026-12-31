@@ -539,6 +539,16 @@ window.fm-transparent, window.fm-transparent:backdrop {{
     background-color: {_rgba(acc, 0.20)};
     border-color: {_rgba(acc, 0.42)};
 }}
+.fm-rail-tray-btn {{
+    min-width: {px(30)};
+    min-height: {px(30)};
+    border-radius: {px(8)};
+    padding: 0;
+}}
+.fm-rail-tray-btn-attention {{
+    background-color: {_rgba(acc, 0.20)};
+    border-color: {_rgba(acc, 0.45)};
+}}
 .fm-rail-vertical {{
     color: {_rgba(acc, 0.80)};
     font-size: {fs(10)};
