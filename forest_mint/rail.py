@@ -21,6 +21,7 @@ from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango, PangoCairo  # no
 from . import hyprland  # noqa: E402
 from .gtk_util import add_class, icon_image, make_button, remove_class, set_icon  # noqa: E402
 from .recorder import format_elapsed  # noqa: E402
+from .tray import is_rail_handled_tray_item  # noqa: E402
 
 MONTHS_SHORT = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN",
                 "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
@@ -480,7 +481,8 @@ class RailWindow(Gtk.Window):
     def update_tray(self, items):
         items = [it for it in (items or [])
                  if not getattr(it, "closed", False)
-                 and str(getattr(it, "status", "Active") or "").lower() != "passive"]
+                 and str(getattr(it, "status", "Active") or "").lower() != "passive"
+                 and not is_rail_handled_tray_item(it)]
         sig = tuple(
             (
                 id(it),

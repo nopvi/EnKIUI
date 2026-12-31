@@ -253,6 +253,32 @@ class TrayTests(unittest.TestCase):
         self.assertEqual(split_item_spec("/Custom/Path"), ("", "/Custom/Path"))
         self.assertEqual(split_item_spec(""), ("", ""))
 
+    def test_rail_handled_bt_wifi_items_are_filtered(self):
+        if not HAVE_GTK:
+            self.skipTest("Gtk unavailable")
+        from forest_mint.tray import is_rail_handled_tray_item
+
+        def item(**kw):
+            base = {"item_id_prop": "", "title": "", "icon_name": "",
+                    "tooltip_title": "", "tooltip_desc": ""}
+            base.update(kw)
+            return type("Dummy", (), base)()
+
+        self.assertTrue(is_rail_handled_tray_item(
+            item(item_id_prop="nm-applet", title="Network", icon_name="nm-signal-75")))
+        self.assertTrue(is_rail_handled_tray_item(
+            item(item_id_prop="blueman", title="blueman", icon_name="blueman-active",
+                 tooltip_title="Bluetooth Active")))
+        self.assertTrue(is_rail_handled_tray_item(item(title="Wi-Fi", icon_name="wifi")))
+        self.assertTrue(is_rail_handled_tray_item(
+            item(icon_name="network-wireless-signal-excellent-symbolic")))
+        self.assertFalse(is_rail_handled_tray_item(
+            item(item_id_prop="prism", title="prism", icon_name="prism-tray")))
+        self.assertFalse(is_rail_handled_tray_item(
+            item(item_id_prop="discord", title="Discord", icon_name="discord-tray")))
+        rail_src = (ROOT / "forest_mint" / "rail.py").read_text(encoding="utf-8")
+        self.assertIn("not is_rail_handled_tray_item(it)", rail_src)
+
     def test_normalize_layout_and_pixmaps(self):
         if not HAVE_GTK:
             self.skipTest("Gtk unavailable")

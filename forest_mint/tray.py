@@ -54,6 +54,43 @@ _ITEM_PROPERTIES = (
 _EXTRA_ICON_PATHS = set()
 
 
+_REDUNDANT_TITLES = {
+    "network", "networking", "wi-fi", "wifi", "wireless",
+    "bluetooth", "bluetooth manager",
+}
+_REDUNDANT_ID_TOKENS = (
+    "nm-applet", "networkmanager", "network-manager",
+    "blueman", "bluetooth", "bluez",
+)
+_REDUNDANT_ICON_PREFIXES = (
+    "nm-", "blueman", "bluetooth",
+    "network-wireless", "network-wired", "network-cellular", "network-vpn",
+)
+
+
+def is_rail_handled_tray_item(item):
+    """True for Wi-Fi/Bluetooth tray applets already covered by rail buttons."""
+    def low(value):
+        return str(value or "").strip().lower()
+
+    ident = low(getattr(item, "item_id_prop", ""))
+    title = low(getattr(item, "title", ""))
+    icon = low(getattr(item, "icon_name", ""))
+    tooltip = " ".join((
+        low(getattr(item, "tooltip_title", "")),
+        low(getattr(item, "tooltip_desc", "")),
+    )).strip()
+    if any(tok in ident for tok in _REDUNDANT_ID_TOKENS):
+        return True
+    if title in _REDUNDANT_TITLES:
+        return True
+    if icon.startswith(_REDUNDANT_ICON_PREFIXES):
+        return True
+    if tooltip.startswith(("bluetooth", "wi-fi", "wifi")):
+        return True
+    return False
+
+
 def split_item_spec(spec):
     """Split a watcher item spec like ``:1.42/StatusNotifierItem``."""
     spec = str(spec or "").strip()

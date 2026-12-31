@@ -188,6 +188,8 @@ The uninstaller stops the daemon, removes only files installed by `install.sh`, 
   number switches workspace; clicking an app icon focuses that window. The tray icons come
   from `org.kde.StatusNotifierItem` apps (Discord, Spotify, nm-applet, Blueman, Chrome
   indicators, …): left click activates the app, right click opens its DBusMenu as a popover.
+  Network/Bluetooth applets (nm-applet, Blueman) are hidden from the tray because the rail
+  already has dedicated Wi-Fi and Bluetooth buttons.
 
 Every HUD widget that accepts clicks is click-through elsewhere: the layer surface uses an
 input shape limited to interactive regions and Moss, so window clicks pass straight to the
