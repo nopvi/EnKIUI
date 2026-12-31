@@ -146,6 +146,101 @@ class ConfigAndDataCLITests(unittest.TestCase):
         self.assertIsInstance(out, dict)
 
 
+class BluetoothTests(unittest.TestCase):
+    @staticmethod
+    def _res(stdout="", returncode=0):
+        return subprocess.CompletedProcess(["bluetoothctl"], returncode, stdout, "")
+
+    def test_parse_info(self):
+        from forest_mint import system
+        info = system._bt_parse_info(
+            "Device aa:bb:cc:dd:ee:ff (public)\n"
+            "\tName: Headphones\n\tAlias: HP\n\tIcon: audio-headphones\n"
+            "\tPaired: yes\n\tTrusted: yes\n\tConnected: yes\n"
+            "\tRSSI: 0xffffffea (-22)\n",
+            "aa:bb:cc:dd:ee:ff",
+            "fallback",
+        )
+        self.assertEqual(info["mac"], "AA:BB:CC:DD:EE:FF")
+        self.assertEqual(info["name"], "Headphones")
+        self.assertEqual(info["icon"], "audio-headphones")
+        self.assertTrue(info["paired"])
+        self.assertTrue(info["trusted"])
+        self.assertTrue(info["connected"])
+        self.assertFalse(info["blocked"])
+        self.assertEqual(info["rssi"], -22)
+        self.assertTrue(system._BT_MAC_RE.match("AA:BB:CC:DD:EE:FF"))
+        self.assertFalse(system._BT_MAC_RE.match("not-a-mac"))
+
+    def test_list_devices_sorts_filters_and_marks_state(self):
+        from forest_mint import system
+        show = self._res("Controller 00:11:22:33:44:55\n\tPowered: yes\n")
+        devices = self._res(
+            "Device AA:AA:AA:AA:AA:AA Zed Phone\n"
+            "Device BB:BB:BB:BB:BB:BB Alpha Mouse\n"
+            "Device CC:CC:CC:CC:CC:CC Blocked Box\n"
+            "Device DD:DD:DD:DD:DD:DD Audio Speaker\n"
+        )
+        infos = {
+            "AA:AA:AA:AA:AA:AA": "Name: Zed Phone\nPaired: no\nConnected: no\nIcon: phone\n",
+            "BB:BB:BB:BB:BB:BB": "Name: Alpha Mouse\nPaired: yes\nConnected: yes\nIcon: input-mouse\n",
+            "CC:CC:CC:CC:CC:CC": "Name: Blocked Box\nPaired: yes\nConnected: no\nBlocked: yes\n",
+            "DD:DD:DD:DD:DD:DD": "Name: Audio Speaker\nPaired: yes\nConnected: no\nIcon: audio-speaker\n",
+        }
+
+        def fake_pc(cmd, timeout=1.5, **kw):
+            if cmd == ["bluetoothctl", "show"]:
+                return show
+            if cmd == ["bluetoothctl", "devices"]:
+                return devices
+            if len(cmd) == 3 and cmd[:2] == ["bluetoothctl", "info"]:
+                return self._res(infos[cmd[2]])
+            return None
+
+        with mock.patch.object(system, "_pc", side_effect=fake_pc):
+            listed = system.handle_control("bt-list")
+        self.assertTrue(listed["bt"])
+        self.assertEqual([d["name"] for d in listed["devices"]], ["Alpha Mouse", "Audio Speaker", "Zed Phone"])
+        self.assertTrue(listed["devices"][0]["connected"])
+        self.assertTrue(listed["devices"][1]["paired"])
+        self.assertFalse(listed["devices"][2]["paired"])
+
+    def test_scan_and_power_off(self):
+        from forest_mint import system
+        calls = []
+
+        def fake_pc(cmd, timeout=1.5, **kw):
+            calls.append(list(cmd))
+            if cmd == ["bluetoothctl", "show"]:
+                return self._res("Powered: yes\n")
+            if cmd == ["bluetoothctl", "devices"]:
+                return self._res("Device AA:AA:AA:AA:AA:AA Speaker\n")
+            if cmd == ["bluetoothctl", "info", "AA:AA:AA:AA:AA:AA"]:
+                return self._res("Name: Speaker\nPaired: yes\nConnected: no\n")
+            if cmd[:3] == ["bluetoothctl", "--timeout", "5"]:
+                return self._res("Discovery started\n")
+            return self._res("")
+
+        with mock.patch.object(system, "_pc", side_effect=fake_pc):
+            scanned = system.handle_control("bt-scan")
+        self.assertTrue(scanned["scanned"])
+        self.assertIn(["bluetoothctl", "--timeout", "5", "scan", "on"], calls)
+        self.assertEqual(scanned["devices"][0]["name"], "Speaker")
+
+        with mock.patch.object(system, "_pc", return_value=self._res("Powered: no\n")):
+            off = system.handle_control("bt-scan")
+        self.assertFalse(off["bt"])
+        self.assertEqual(off["devices"], [])
+        self.assertFalse(off["scanned"])
+
+    def test_bluetooth_panel_and_rail_wiring(self):
+        panels_src = (ROOT / "forest_mint" / "panels.py").read_text(encoding="utf-8")
+        rail_src = (ROOT / "forest_mint" / "rail.py").read_text(encoding="utf-8")
+        self.assertIn("class BluetoothPanel", panels_src)
+        self.assertIn('"bluetooth": BluetoothPanel', panels_src)
+        self.assertIn('self.bt_btn.connect("clicked", lambda _b: self.app.open_panel("bluetooth"))', rail_src)
+
+
 class ThemeTests(unittest.TestCase):
     def test_all_presets_resolve(self):
         from forest_mint.themes import THEME_PRESETS, resolve_theme_tokens

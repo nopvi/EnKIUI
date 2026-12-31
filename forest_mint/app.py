@@ -916,6 +916,45 @@ class ForestMintApp:
     def fetch_wifi(self, cb):
         self._async(lambda: system.handle_control("wifi-list"), cb, err=None)
 
+    def fetch_bluetooth(self, cb, scan=False):
+        action = "bt-scan" if scan else "bt-list"
+        self._async(lambda: system.handle_control(action), cb, err=None)
+
+    def bluetooth_action(self, action, arg="", cb=None):
+        def run():
+            ctrl = system.handle_control(action, arg)
+            listing = system.handle_control("bt-list")
+            return ctrl, listing
+
+        def done(pair):
+            if not isinstance(pair, tuple):
+                if cb is not None:
+                    cb(None)
+                return
+            ctrl, listing = pair
+            self._apply_control(ctrl)
+            self._toast_bluetooth(action, arg, ctrl, listing)
+            if cb is not None:
+                cb(listing if isinstance(listing, dict) else None)
+
+        self._async(run, done, err=None)
+
+    def _toast_bluetooth(self, action, arg, ctrl, listing):
+        if action == "bt-toggle":
+            if isinstance(ctrl, dict):
+                self.show_toast("Bluetooth on" if ctrl.get("bt") else "Bluetooth off")
+            return
+        devices = listing.get("devices") if isinstance(listing, dict) else []
+        want = str(arg or "").upper()
+        dev = next((d for d in (devices or []) if str(d.get("mac") or "").upper() == want), None)
+        name = (dev or {}).get("name") or arg
+        if action == "bt-connect":
+            ok = bool(dev and dev.get("connected"))
+            self.show_toast(f"Bluetooth: {name} connected" if ok else f"Could not connect to {name}")
+        elif action == "bt-disconnect":
+            ok = not bool(dev and dev.get("connected"))
+            self.show_toast(f"Bluetooth: {name} disconnected" if ok else f"Could not disconnect {name}")
+
     def fetch_docker(self, cb):
         self._async(lambda: system.handle_docker("list"), cb, err=None)
 
@@ -2597,7 +2636,7 @@ def _resolve_cli_command(args):
         return COMMAND_ALIASES[low]
     if low in ("panel", "open-panel"):
         if not args.rest:
-            raise SystemExit("usage: forest-mint panel <hub|snap|recorder|volume|brightness|wifi|power|theme|widgets|docker|smarthome|moss|ai>")
+            raise SystemExit("usage: forest-mint panel <hub|snap|recorder|volume|brightness|wifi|bluetooth|power|theme|widgets|docker|smarthome|moss|ai>")
         return f"open-panel:{args.rest[0]}"
     if low in ("record", "rec", "screen-record"):
         parts = list(args.rest)
@@ -2652,7 +2691,7 @@ def _print_commands():
         "  forest-mint toggle-moss        hide/show the Moss companion\n"
         "  forest-mint toggle-rail        hide/show the side rail\n"
         "  forest-mint panel <name>       open a panel: hub, snap, recorder, volume, brightness,\n"
-        "                                 wifi, power, theme, widgets, docker, smarthome, moss, ai\n"
+        "                                 wifi, bluetooth, power, theme, widgets, docker, smarthome, moss, ai\n"
         "  forest-mint snap               open the Windows 11-style Snap Layouts picker\n"
         "  forest-mint snap <zone>        snap the focused window: left, right, top, bottom,\n"
         "                                 top-left, top-right, bottom-left, bottom-right,\n"

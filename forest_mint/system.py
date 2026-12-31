@@ -584,6 +584,133 @@ def _set_brightness_pct(target_pct: int):
         pass
 
 
+_BT_MAC_RE = re.compile(r"^[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}$")
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def _bt_strip_ansi(text):
+    return _ANSI_RE.sub("", text or "")
+
+
+def _bt_powered():
+    r = _pc(["bluetoothctl", "show"], timeout=1.5)
+    return bool(r and "Powered: yes" in (r.stdout or ""))
+
+
+def _bt_parse_info(text, mac="", fallback_name=""):
+    info = _bt_strip_ansi(text)
+
+    def field(label):
+        m = re.search(rf"^\s*{re.escape(label)}:\s*(.+?)\s*$", info, re.M)
+        return m.group(1) if m else ""
+
+    def flag(label):
+        return field(label).lower() == "yes"
+
+    rssi = None
+    raw_rssi = field("RSSI")
+    if raw_rssi:
+        try:
+            token = raw_rssi.split()[0]
+            if token.lower().startswith("0x"):
+                val = int(token, 16)
+                if val > 0x7FFFFFFF:
+                    val -= 0x100000000
+                rssi = val
+            else:
+                rssi = int(token)
+        except Exception:
+            rssi = None
+    mac = (mac or "").strip().upper()
+    return {
+        "mac": mac,
+        "name": field("Name") or field("Alias") or fallback_name or mac,
+        "alias": field("Alias"),
+        "paired": flag("Paired") or flag("LE.Paired"),
+        "trusted": flag("Trusted"),
+        "connected": flag("Connected") or flag("LE.Connected"),
+        "blocked": flag("Blocked"),
+        "icon": field("Icon"),
+        "rssi": rssi,
+    }
+
+
+def _bt_device_info(mac, fallback_name=""):
+    r = _pc(["bluetoothctl", "info", mac], timeout=1.5)
+    if not r:
+        return None
+    return _bt_parse_info(r.stdout, mac, fallback_name)
+
+
+def _bt_list_devices():
+    r = _pc(["bluetoothctl", "devices"], timeout=2.5)
+    out = _bt_strip_ansi(r.stdout if r else "")
+    devices = []
+    seen = set()
+    for ln in out.splitlines():
+        m = re.match(r"^Device\s+([0-9A-Fa-f:]{17})\s+(.*\S)\s*$", ln.strip())
+        if not m:
+            continue
+        mac = m.group(1).upper()
+        name = m.group(2).strip()
+        if mac in seen or not name or name.upper() == mac:
+            continue
+        seen.add(mac)
+        info = _bt_device_info(mac, name)
+        if not info or info.get("blocked"):
+            continue
+        if not info.get("name") or info.get("name") == mac:
+            info["name"] = name
+        devices.append(info)
+    devices.sort(key=lambda d: (
+        0 if d.get("connected") else 1 if d.get("paired") else 2,
+        (d.get("name") or "").lower(),
+    ))
+    return devices[:40]
+
+
+def _bt_scan(seconds=5):
+    sec = max(1, int(seconds))
+    r = _pc(["bluetoothctl", "--timeout", str(sec), "scan", "on"], timeout=float(sec) + 3.0)
+    if r is None or r.returncode != 0:
+        # Older bluetoothctl builds do not support --timeout.
+        _pc(["bluetoothctl", "scan", "on"], timeout=float(sec))
+        _pc(["bluetoothctl", "scan", "off"], timeout=1.0)
+
+
+def _bt_connect(mac):
+    mac = (mac or "").strip().upper()
+    if not _BT_MAC_RE.match(mac):
+        return False
+    info = _bt_device_info(mac)
+    if info and info.get("connected"):
+        return True
+    paired = bool(info and info.get("paired"))
+    if not paired:
+        _pc(["bluetoothctl", "--agent", "NoInputNoOutput", "pair", mac], timeout=15.0)
+        info = _bt_device_info(mac)
+        paired = bool(info and info.get("paired"))
+        if not paired:
+            _pc(["bluetoothctl", "pair", mac], timeout=12.0)
+            info = _bt_device_info(mac)
+            paired = bool(info and info.get("paired"))
+        if not paired:
+            return False
+    _pc(["bluetoothctl", "trust", mac], timeout=3.0)
+    _pc(["bluetoothctl", "connect", mac], timeout=15.0)
+    info = _bt_device_info(mac)
+    return bool(info and info.get("connected"))
+
+
+def _bt_disconnect(mac):
+    mac = (mac or "").strip().upper()
+    if not _BT_MAC_RE.match(mac):
+        return False
+    _pc(["bluetoothctl", "disconnect", mac], timeout=6.0)
+    info = _bt_device_info(mac)
+    return not bool(info and info.get("connected"))
+
+
 def handle_control(action: str, arg: str = ""):
     if action == "vol-up":
         _pc(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+"])
@@ -614,6 +741,18 @@ def handle_control(action: str, arg: str = ""):
         r = _pc(["bluetoothctl", "show"])
         powered = "Powered: yes" in (r.stdout if r else "")
         _pc(["bluetoothctl", "power", "off" if powered else "on"], timeout=1.5)
+    elif action == "bt-list":
+        powered = _bt_powered()
+        return {"bt": powered, "devices": _bt_list_devices() if powered else []}
+    elif action == "bt-scan":
+        powered = _bt_powered()
+        if powered:
+            _bt_scan(5)
+        return {"bt": powered, "devices": _bt_list_devices() if powered else [], "scanned": powered}
+    elif action == "bt-connect" and arg:
+        _bt_connect(arg)
+    elif action == "bt-disconnect" and arg:
+        _bt_disconnect(arg)
     elif action in ("bright-up", "bright-down"):
         _set_brightness_pct(_read_brightness() + (5 if action == "bright-up" else -5))
 

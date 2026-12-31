@@ -557,6 +557,169 @@ class WifiPanel(PopoverBase):
             self._set_toggle_label("Turn Wi-Fi Off" if ctrl.get("wifi") else "Turn Wi-Fi On")
 
 
+# --------------------------------------------------------------- bluetooth
+class BluetoothPanel(PopoverBase):
+    name = "bluetooth"
+    default_width = 288
+
+    def __init__(self, app, at=None):
+        super().__init__(app, at)
+        self._scanning = False
+        self._auto_scanned = False
+        self._busy_msg = ""
+        self._last = None
+        hdr, _ = self.header("Bluetooth Devices", [
+            ("refresh", self._scan, "Scan for devices"),
+        ])
+        self.outer.pack_start(hdr, False, False, 0)
+        self.toggle_btn = item_button("Turn Bluetooth Off", self._toggle)
+        self.outer.pack_start(self.toggle_btn, False, False, 0)
+        self.status_lbl = label("", ("fm-sub",), wrap=True)
+        self.outer.pack_start(self.status_lbl, False, False, 0)
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        sw, self.list_box = self.scroll_box(300)
+        self.outer.pack_start(sw, False, False, 0)
+        self.refresh_list()
+
+    def refresh_list(self):
+        clear_container(self.list_box)
+        if not self._busy_msg:
+            self.status_lbl.set_text("Loading devices…")
+        self.app.fetch_bluetooth(self._render)
+
+    def _scan(self):
+        if self._scanning:
+            return
+        self._scanning = True
+        self._busy_msg = ""
+        if isinstance(self._last, dict) and self._last.get("bt"):
+            self._render(self._last)
+        else:
+            self.status_lbl.set_text("Scanning for devices…")
+        self.app.fetch_bluetooth(lambda d: self._render(d, scan_done=True), scan=True)
+
+    def _auto_scan(self):
+        if not self._closed and not self._scanning and not self._busy_msg:
+            self._scan()
+        return False
+
+    def _toggle(self):
+        if self._busy_msg:
+            return
+        powered = bool(isinstance(self._last, dict) and self._last.get("bt"))
+        self._busy_msg = "Turning Bluetooth off…" if powered else "Turning Bluetooth on…"
+        self.status_lbl.set_text(self._busy_msg)
+        self.app.bluetooth_action("bt-toggle", "", self._after_action)
+
+    def _after_action(self, listing):
+        self._busy_msg = ""
+        if self._closed:
+            return
+        if isinstance(listing, dict):
+            self._render(listing)
+        else:
+            self.refresh_list()
+
+    def _render(self, d, scan_done=False):
+        if self._closed:
+            return
+        if scan_done:
+            self._scanning = False
+        self._last = d
+        clear_container(self.list_box)
+        if not isinstance(d, dict):
+            self.status_lbl.set_text("Bluetooth status unavailable")
+            self.list_box.show_all()
+            return
+        powered = bool(d.get("bt"))
+        self._set_toggle_label("Turn Bluetooth Off" if powered else "Turn Bluetooth On")
+        devices = d.get("devices") or []
+        if self._busy_msg:
+            status = self._busy_msg
+        elif not powered:
+            status = "Bluetooth is turned off"
+        elif self._scanning:
+            status = "Scanning for devices…"
+        elif not devices:
+            status = "No devices found — press scan to search"
+        else:
+            status = ""
+        self.status_lbl.set_text(status)
+        if powered:
+            for dev in devices:
+                self.list_box.pack_start(self._device_row(dev), False, False, 0)
+            if not devices and self._scanning:
+                self.list_box.pack_start(label("Scanning…", ("fm-sub",)), False, False, 0)
+            if not self._auto_scanned and not self._busy_msg and not self._scanning and not scan_done:
+                self._auto_scanned = True
+                GLib.idle_add(self._auto_scan)
+        self.list_box.show_all()
+
+    def _device_icon(self, dev):
+        icon = str(dev.get("icon") or "").lower()
+        if any(k in icon for k in ("headphone", "headset", "audio", "speaker")):
+            return "headphones"
+        if "mouse" in icon:
+            return "mouse"
+        if "keyboard" in icon:
+            return "keyboard"
+        if "phone" in icon:
+            return "phone"
+        if "computer" in icon:
+            return "computer"
+        return "bt"
+
+    def _device_row(self, dev):
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        connected = bool(dev.get("connected"))
+        paired = bool(dev.get("paired"))
+        row.pack_start(icon_image(self._device_icon(dev), 14), False, False, 0)
+        name_lbl = label(dev.get("name") or dev.get("mac") or "", xalign=0.0)
+        name_lbl.set_hexpand(True)
+        try:
+            name_lbl.set_ellipsize(3)
+        except Exception:
+            pass
+        row.pack_start(name_lbl, True, True, 0)
+        state = "Connected" if connected else ("Paired" if paired else "Available")
+        row.pack_start(label(state, ("fm-sub",)), False, False, 0)
+        btn = Gtk.Button()
+        add_class(btn, "fm-item")
+        btn.set_relief(Gtk.ReliefStyle.NONE)
+        btn.set_can_focus(False)
+        btn.add(row)
+        mac = str(dev.get("mac") or "")
+        btn.set_tooltip_text(mac)
+        btn.connect("clicked", lambda _b, d=dict(dev): self._device_action(d))
+        return btn
+
+    def _device_action(self, dev):
+        if self._busy_msg:
+            return
+        mac = str(dev.get("mac") or "")
+        name = str(dev.get("name") or mac)
+        if dev.get("connected"):
+            action = "bt-disconnect"
+            msg = f"Disconnecting {name}…"
+        else:
+            action = "bt-connect"
+            msg = f"Connecting to {name}…" if dev.get("paired") else f"Pairing with {name}…"
+        self._busy_msg = msg
+        self.status_lbl.set_text(msg)
+        self.app.bluetooth_action(action, mac, self._after_action)
+
+    def _set_toggle_label(self, text):
+        child = self.toggle_btn.get_child()
+        if child:
+            for c in child.get_children():
+                if isinstance(c, Gtk.Label):
+                    c.set_text(text)
+
+    def on_controls(self, ctrl):
+        if isinstance(ctrl, dict) and "bt" in ctrl:
+            self._set_toggle_label("Turn Bluetooth Off" if ctrl.get("bt") else "Turn Bluetooth On")
+
+
 # ------------------------------------------------------------------- power
 class PowerPanel(PopoverBase):
     name = "power"
@@ -1412,6 +1575,7 @@ PANEL_CLASSES = {
     "volume": VolumePanel,
     "brightness": BrightnessPanel,
     "wifi": WifiPanel,
+    "bluetooth": BluetoothPanel,
     "power": PowerPanel,
     "theme": ThemePanel,
     "widgets": WidgetsPanel,

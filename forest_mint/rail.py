@@ -213,7 +213,7 @@ class RailWindow(Gtk.Window):
         self.wifi_btn.connect("clicked", lambda _b: self.app.open_panel("wifi"))
         inner.pack_start(self.wifi_btn, False, False, 0)
 
-        # Bluetooth toggle
+        # Bluetooth popover (power toggle + device picker)
         self.bt_btn = Gtk.Button()
         add_class(self.bt_btn, "fm-rail-btn")
         self.bt_btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -222,7 +222,7 @@ class RailWindow(Gtk.Window):
         self.bt_icon = icon_image("bt", 17)
         self.bt_btn.add(self.bt_icon)
         self.bt_btn.set_tooltip_text("Bluetooth")
-        self.bt_btn.connect("clicked", lambda _b: self.app.control_action("bt-toggle"))
+        self.bt_btn.connect("clicked", lambda _b: self.app.open_panel("bluetooth"))
         inner.pack_start(self.bt_btn, False, False, 0)
 
         # Battery indicator

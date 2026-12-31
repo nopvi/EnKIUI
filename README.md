@@ -70,7 +70,7 @@ Optional tools (features degrade gracefully when missing):
 | `playerctl` | now playing widget and media controls |
 | `wireplumber` (`wpctl`) or `pactl` | volume / mute popover and mic toggle |
 | `networkmanager` (`nmcli`) | Wi-Fi popover |
-| `bluez-utils` (`bluetoothctl`) | Bluetooth toggle and speaker status |
+| `bluez-utils` (`bluetoothctl`) | Bluetooth popover (power, scan, pair/connect) and speaker status |
 | `brightnessctl` | brightness popover |
 | `swaync` (`swaync-client`) | notification list / do-not-disturb / clear |
 | `libcanberra` | focus-timer chime |
@@ -194,7 +194,7 @@ desktop.
 
 Show desktop (toggles an empty special workspace), numbered workspace buttons **1–6** above
 the running window icons, vertical label (click → control hub), compact date/time, AI mic,
-volume (click popover, scroll to adjust), Wi-Fi popover, Bluetooth toggle, battery,
+volume (click popover, scroll to adjust), Wi-Fi popover, Bluetooth popover (power toggle, scan and device picker), battery,
 preferences, control hub (the three-dot button), power menu and app drawer. Switch the edge in
 preferences or with `rail_position: "right"`; the rail reserves a 54 px exclusive zone so
 tiled windows never sit under it.
