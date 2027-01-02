@@ -1,6 +1,6 @@
 {
   "_comment": "Forest Mint Desktop — Arch Linux + Hyprland configuration. Edit ~/.config/forest-mint/config.json (or use forest-mint-prefs) and it reloads live.",
-  "city": "Pune",
+  "city": "",
   "weather_cities": [],
   "weather_unit": "celsius",
   "clock_24h": true,

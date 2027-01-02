@@ -22,6 +22,13 @@ _ROMAJI_CACHE = {}
 _ROMAJI_CACHE_LIMIT = 512
 _KAKASI = None
 _KAKASI_FAILED = False
+_TRANSLATE_CACHE = {}
+_TRANSLATE_CACHE_LIMIT = 512
+_TRANSLATE_CACHE_VERSION = 2
+_TRANSLATE_FAIL_UNTIL = 0.0
+_TRANSLATE_RETRY_SECS = 30.0
+_MYMEMORY_FAIL_UNTIL = 0.0
+_MYMEMORY_RETRY_SECS = 300.0
 _TS_TAG_RE = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]")
 _ENHANCED_TAG_RE = re.compile(r"<\d+:\d+(?:\.\d+)?>")
 
@@ -211,6 +218,257 @@ def to_romaji(text):
     return out
 
 
+def _norm_compare(text):
+    return re.sub(r"[^\w]+", "", str(text or "").casefold())
+
+
+def _google_translate(text, target="id"):
+    """Translate ``text`` with the public Google Translate endpoint.
+
+    Returns ``(translation, detected_lang)``.  ``(None, "")`` signals a
+    network/service failure so the caller can back off and retry later.
+    """
+    try:
+        params = urllib.parse.urlencode({
+            "client": "gtx",
+            "sl": "auto",
+            "tl": target,
+            "dt": "t",
+            "q": text,
+        })
+        url = "https://translate.googleapis.com/translate_a/single?" + params
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=2.0) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        if not isinstance(data, list) or not data:
+            return None, ""
+        parts = []
+        for seg in data[0] or []:
+            if isinstance(seg, list) and seg and seg[0]:
+                parts.append(str(seg[0]))
+        out = "".join(parts).strip()
+        detected = str(data[2] or "").lower() if len(data) > 2 else ""
+        if not out:
+            return None, detected
+        return out, detected
+    except Exception:
+        return None, ""
+
+
+_CASUAL_RULES = [
+    (r"\btidak\s+ingin\b", "nggak mau"),
+    (r"\btidak\s+mau\b", "nggak mau"),
+    (r"\btidak\s+bisa\b", "nggak bisa"),
+    (r"\btidak\s+ada\b", "nggak ada"),
+    (r"\btidak\s+apa-apa\b", "nggak apa-apa"),
+    (r"\bsaya\b", "aku"),
+    (r"\banda\b", "kamu"),
+    (r"\bmengapa\b", "kenapa"),
+    (r"\bbagaimana\b", "gimana"),
+    (r"\bsudah\b", "udah"),
+    (r"\btelah\b", "udah"),
+    (r"\bakan\b", "bakal"),
+    (r"\bingin\b", "pengen"),
+    (r"\bdapat\b", "bisa"),
+    (r"\bhanya\b", "cuma"),
+    (r"\bsaja\b", "aja"),
+    (r"\bsangat\b", "banget"),
+    (r"\bnamun\b", "tapi"),
+    (r"\btetapi\b", "tapi"),
+    (r"\bmeskipun\b", "walau"),
+    (r"\bwalaupun\b", "walau"),
+    (r"\bagar\b", "biar"),
+    (r"\bsupaya\b", "biar"),
+    (r"\buntukmu\b", "buatmu"),
+    (r"\buntukku\b", "buatku"),
+    (r"\buntuknya\b", "buatnya"),
+    (r"\buntuk\b", "buat"),
+    (r"\bkepada\b", "ke"),
+    (r"\btersebut\b", "itu"),
+    (r"\bmemiliki\b", "punya"),
+    (r"\bmembuat\b", "bikin"),
+    (r"\bmelihat\b", "liat"),
+    (r"\bberkata\b", "bilang"),
+    (r"\bmengatakan\b", "bilang"),
+    (r"\bberbicara\b", "ngomong"),
+    (r"\bkembali\b", "balik"),
+    (r"\bkemudian\b", "terus"),
+    (r"\bbenar-benar\b", "beneran"),
+    (r"\bberada\b", "ada"),
+    (r"\bmengetahui\b", "tahu"),
+    (r"\bmengerti\b", "ngerti"),
+    (r"\bmemahami\b", "paham"),
+    (r"\bterima kasih\b", "makasih"),
+    (r"\bmenjadi\b", "jadi"),
+    (r"\bseperti\b", "kayak"),
+    (r"\bsedang\b", "lagi"),
+    (r"\bterlambat\b", "telat"),
+    (r"\bmenangis\b", "nangis"),
+    (r"\btertawa\b", "ketawa"),
+    (r"\btersenyum\b", "senyum"),
+    (r"\bmencarimu\b", "nyarimu"),
+    (r"\bmencari\b", "nyari"),
+    (r"\bmenunggu\b", "nunggu"),
+    (r"\bmendengar\b", "dengar"),
+    (r"\btidak\b", "nggak"),
+]
+
+
+def _casualize_id(text):
+    """Make Indonesian translation sound casual/natural rather than formal."""
+    t = str(text or "").strip()
+    if not t:
+        return ""
+    for pattern, repl in _CASUAL_RULES:
+        def _sub(m, _repl=repl):
+            src = m.group(0)
+            out = _repl
+            if src[:1].isupper():
+                out = out[:1].upper() + out[1:]
+            return out
+        t = re.sub(pattern, _sub, t, flags=re.IGNORECASE)
+    # "Apakah kamu ...?" -> "Kamu ...?" is much more natural in casual speech.
+    t = re.sub(r"(^|[.!?]\s+)Apakah\s+", r"\1", t)
+    t = re.sub(r"(^|[.!?]\s+)([a-z])",
+               lambda m: m.group(1) + m.group(2).upper(), t)
+    t = re.sub(r"\s+", " ", t).strip()
+    return t
+
+
+def _mymemory_translate(text, target="id"):
+    """Translate via MyMemory (usually much more natural/casual Indonesian)."""
+    global _MYMEMORY_FAIL_UNTIL
+    try:
+        params = urllib.parse.urlencode({
+            "q": text,
+            "langpair": f"Autodetect|{target}",
+        })
+        url = "https://api.mymemory.translated.net/get?" + params
+        req = urllib.request.Request(url, headers={"User-Agent": LRCLIB_UA})
+        with urllib.request.urlopen(req, timeout=2.8) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        if not isinstance(data, dict):
+            return None
+        status = str(data.get("responseStatus") or "")
+        out = str((data.get("responseData") or {}).get("translatedText") or "").strip()
+        if status != "200" or not out:
+            upper = out.upper()
+            if "FREE TRANSLATIONS" in upper or "QUOTA" in upper or "USED ALL" in upper:
+                _MYMEMORY_FAIL_UNTIL = time.monotonic() + _MYMEMORY_RETRY_SECS
+            return None
+        if out.upper().startswith(("MYMEMORY WARNING", "PLEASE SELECT TWO DISTINCT",
+                                   "INVALID LANGUAGE PAIR")):
+            return None
+        return out
+    except Exception:
+        return None
+
+
+def _translate_lyric_line(text):
+    """Return Indonesian translation for a lyric line.
+
+    Returns "" when the line needs no translation (already Indonesian or the
+    translation is identical), and None on a transient failure.
+    """
+    text = str(text or "").strip()
+    if not text or not any(ch.isalpha() for ch in text):
+        return ""
+    if text in _TRANSLATE_CACHE:
+        return _TRANSLATE_CACHE[text]
+    global _TRANSLATE_FAIL_UNTIL
+    now = time.monotonic()
+    if now < _TRANSLATE_FAIL_UNTIL:
+        return None
+    translated = None
+    detected = ""
+    if time.monotonic() >= _MYMEMORY_FAIL_UNTIL:
+        mm = _mymemory_translate(text, "id")
+        # If MyMemory echoes the source unchanged, let Google handle it
+        # (could be Indonesian already, or a failed lookup).
+        if mm is not None and _norm_compare(mm) != _norm_compare(text):
+            translated = mm
+    if translated is None:
+        translated, detected = _google_translate(text, "id")
+    if translated is None:
+        _TRANSLATE_FAIL_UNTIL = now + _TRANSLATE_RETRY_SECS
+        return None
+    if detected.split("-")[0] == "id" or _norm_compare(translated) == _norm_compare(text):
+        out = ""
+    else:
+        out = _casualize_id(translated)
+        if _norm_compare(out) == _norm_compare(text):
+            out = ""
+    if len(_TRANSLATE_CACHE) >= _TRANSLATE_CACHE_LIMIT:
+        _TRANSLATE_CACHE.clear()
+    _TRANSLATE_CACHE[text] = out
+    return out
+
+
+def lookup_lyric_translation(track_key, text):
+    """Return the cached Indonesian translation, or None if not fetched yet."""
+    text = str(text or "").strip()
+    if not text:
+        return ""
+    if text in _TRANSLATE_CACHE:
+        return _TRANSLATE_CACHE[text]
+    cache_file = CACHE_DIR / f"translations_{track_key}.json"
+    cached = read_json(cache_file)
+    lines = None
+    if isinstance(cached, dict) and cached.get("v") == _TRANSLATE_CACHE_VERSION:
+        lines = cached.get("lines")
+    if isinstance(lines, dict) and isinstance(lines.get(text), str):
+        _TRANSLATE_CACHE[text] = lines[text]
+        return lines[text]
+    return None
+
+
+def fetch_lyric_translation(track_key, text):
+    """Fetch/cache the Indonesian translation; None on a transient failure."""
+    text = str(text or "").strip()
+    if not text:
+        return ""
+    cached = lookup_lyric_translation(track_key, text)
+    if cached is not None:
+        return cached
+    result = _translate_lyric_line(text)
+    if result is None:
+        return None
+    cache_file = CACHE_DIR / f"translations_{track_key}.json"
+    cached = read_json(cache_file)
+    lines = None
+    if isinstance(cached, dict) and cached.get("v") == _TRANSLATE_CACHE_VERSION:
+        lines = cached.get("lines")
+    if not isinstance(lines, dict):
+        lines = {}
+    lines[text] = result
+    if len(lines) > 600:
+        lines = {text: result}
+    write_json(cache_file, {
+        "v": _TRANSLATE_CACHE_VERSION,
+        "lines": lines,
+        "updated_at": int(time.time()),
+    })
+    return result
+
+
+def lyric_index(synced, pos, lead=0.25):
+    """Return the active synced-lyric line index for playback position ``pos``."""
+    if not isinstance(synced, list) or not synced:
+        return -1
+    idx = -1
+    limit = float(pos or 0) + float(lead)
+    for i, item in enumerate(synced):
+        try:
+            ts = float(item[0])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if ts <= limit:
+            idx = i
+        else:
+            break
+    return idx
+
+
 def _parse_synced_lyrics(text):
     """Parse LRC text into sorted ``[timestamp_sec, line]`` pairs."""
     out = []
@@ -331,6 +589,9 @@ def get_mpris():
 
     lyric_line, lyric_next = "", ""
     lyric_romaji, lyric_next_romaji = "", ""
+    lyric_id = ""
+    key = ""
+    synced = []
     if artist and title:
         key = hashlib.md5(f"{artist}|{title}".lower().encode()).hexdigest()[:12]
         l_cache = CACHE_DIR / f"lyrics_{key}.json"
@@ -351,21 +612,13 @@ def get_mpris():
                     _LYRIC_RETRY.pop(key, None)
                 else:
                     _LYRIC_RETRY[key] = now + _LYRIC_RETRY_SECS
-        idx = -1
-        for i, item in enumerate(synced):
-            try:
-                ts = float(item[0])
-            except (TypeError, ValueError, IndexError):
-                continue
-            if ts <= pos_s + 0.3:
-                idx = i
-            else:
-                break
+        idx = lyric_index(synced, pos_s)
         if idx >= 0:
             lyric_line = str(synced[idx][1])
             lyric_next = str(synced[idx + 1][1]) if idx + 1 < len(synced) else ""
             lyric_romaji = to_romaji(lyric_line)
             lyric_next_romaji = to_romaji(lyric_next)
+            lyric_id = lookup_lyric_translation(key, lyric_line) or ""
 
     return {
         "playing": True,
@@ -373,12 +626,15 @@ def get_mpris():
         "title": title,
         "artist": artist,
         "art_path": art_path,
-        "pos": round(pos_s),
+        "pos": round(pos_s, 3),
         "len": round(length_s),
         "lyric": lyric_line,
         "lyric_next": lyric_next,
         "lyric_romaji": lyric_romaji,
         "lyric_next_romaji": lyric_next_romaji,
+        "lyric_id": lyric_id,
+        "synced": synced,
+        "track_key": key,
     }
 
 

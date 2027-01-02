@@ -15,6 +15,40 @@ from pathlib import Path
 
 from .config import CACHE_DIR, is_fresh, read_json, write_json
 
+DAYS_EN = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+WMO_EN = {
+    0: "Clear sky",
+    1: "Mainly clear",
+    2: "Partly cloudy",
+    3: "Overcast",
+    45: "Fog",
+    48: "Depositing rime fog",
+    51: "Light drizzle",
+    53: "Moderate drizzle",
+    55: "Dense drizzle",
+    56: "Light freezing drizzle",
+    57: "Dense freezing drizzle",
+    61: "Slight rain",
+    63: "Moderate rain",
+    65: "Heavy rain",
+    66: "Light freezing rain",
+    67: "Heavy freezing rain",
+    71: "Slight snow fall",
+    73: "Moderate snow fall",
+    75: "Heavy snow fall",
+    77: "Snow grains",
+    80: "Slight rain showers",
+    81: "Moderate rain showers",
+    82: "Violent rain showers",
+    85: "Slight snow showers",
+    86: "Heavy snow showers",
+    95: "Thunderstorm",
+    96: "Thunderstorm with slight hail",
+    99: "Thunderstorm with heavy hail",
+}
+
+
 def _conv_temp(celsius, imperial):
     """Convert a Celsius value to the configured display unit (rounded)."""
     if celsius is None:
@@ -22,18 +56,107 @@ def _conv_temp(celsius, imperial):
     return round(celsius * 9 / 5 + 32) if imperial else round(celsius)
 
 
+def _loc_from_geojs(data):
+    if not isinstance(data, dict) or not data.get("city"):
+        return None
+    return {
+        "city": str(data.get("city") or "").strip(),
+        "region": str(data.get("region") or "").strip(),
+        "country": str(data.get("country") or "").strip(),
+        "latitude": float(data.get("latitude")) if data.get("latitude") not in (None, "") else None,
+        "longitude": float(data.get("longitude")) if data.get("longitude") not in (None, "") else None,
+        "timezone": str(data.get("timezone") or "").strip(),
+        "source": "geojs",
+    }
+
+
+def _loc_from_ipsb(data):
+    if not isinstance(data, dict) or not data.get("city"):
+        return None
+    return {
+        "city": str(data.get("city") or "").strip(),
+        "region": str(data.get("region") or "").strip(),
+        "country": str(data.get("country") or "").strip(),
+        "latitude": float(data.get("latitude")) if data.get("latitude") not in (None, "") else None,
+        "longitude": float(data.get("longitude")) if data.get("longitude") not in (None, "") else None,
+        "timezone": str(data.get("timezone") or "").strip(),
+        "source": "ip.sb",
+    }
+
+
+def _loc_from_ipapi(data):
+    if not isinstance(data, dict) or not data.get("city"):
+        return None
+    return {
+        "city": str(data.get("city") or "").strip(),
+        "region": str(data.get("region") or "").strip(),
+        "country": str(data.get("country_name") or data.get("country") or "").strip(),
+        "latitude": float(data.get("latitude")) if data.get("latitude") is not None else None,
+        "longitude": float(data.get("longitude")) if data.get("longitude") is not None else None,
+        "timezone": str(data.get("timezone") or "").strip(),
+        "source": "ipapi.co",
+    }
+
+
+def _loc_from_ipwho(data):
+    if not isinstance(data, dict) or not data.get("success") or not data.get("city"):
+        return None
+    tz = data.get("timezone")
+    tz_id = tz.get("id") if isinstance(tz, dict) else tz
+    return {
+        "city": str(data.get("city") or "").strip(),
+        "region": str(data.get("region") or "").strip(),
+        "country": str(data.get("country") or "").strip(),
+        "latitude": float(data.get("latitude")) if data.get("latitude") is not None else None,
+        "longitude": float(data.get("longitude")) if data.get("longitude") is not None else None,
+        "timezone": str(tz_id or "").strip(),
+        "source": "ipwho.is",
+    }
+
+
+def detect_location(force=False):
+    """Detect the user's approximate location from their public IP.
+
+    Cached for 6 hours.  City-level IP geolocation is approximate (often the
+    ISP's regional gateway city), so an explicit config ``city`` still wins.
+    """
+    cache_file = CACHE_DIR / "location.json"
+    if not force and is_fresh(cache_file, 6 * 3600):
+        cached = read_json(cache_file)
+        if isinstance(cached, dict) and cached.get("city"):
+            return cached
+    providers = [
+        ("https://get.geojs.io/v1/ip/geo.json", _loc_from_geojs),
+        ("https://api.ip.sb/geoip", _loc_from_ipsb),
+        ("https://ipapi.co/json/", _loc_from_ipapi),
+        ("https://ipwho.is/", _loc_from_ipwho),
+    ]
+    for url, parser in providers:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "ForestMint/1.0"})
+            with urllib.request.urlopen(req, timeout=4) as r:
+                data = json.loads(r.read().decode("utf-8"))
+            loc = parser(data)
+            if loc and loc.get("city"):
+                write_json(cache_file, loc)
+                return loc
+        except Exception:
+            continue
+    cached = read_json(cache_file)
+    if isinstance(cached, dict) and cached.get("city"):
+        return cached
+    return {"city": "", "region": "", "country": "", "latitude": None,
+            "longitude": None, "timezone": "", "source": ""}
+
+
 def get_weather(cfg, force=False):
     city = (cfg.get("city") or "").strip()
+    detected = None
     if not city:
-        try:
-            req = urllib.request.Request("https://ipapi.co/json/", headers={"User-Agent": "forest-mint-theme"})
-            with urllib.request.urlopen(req, timeout=1.5) as resp:
-                geo = json.loads(resp.read().decode("utf-8"))
-            city = (geo.get("city") or "").strip() if isinstance(geo, dict) else ""
-        except Exception:
-            city = ""
+        detected = detect_location(force=force)
+        city = (detected.get("city") or "").strip()
         if not city:
-            city = "Pune"
+            city = "Jakarta"
     unit = str(cfg.get("weather_unit") or "celsius").strip().lower()
     imperial = unit in ("fahrenheit", "fahrenheit ", "f", "imperial", "us")
     ttl = cfg.get("refresh_intervals", {}).get("weather_sec", 900)
@@ -44,13 +167,18 @@ def get_weather(cfg, force=False):
             return cached
 
     try:
-        geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={urllib.parse.quote(city)}&count=1&language=en"
-        with urllib.request.urlopen(urllib.request.Request(geo_url, headers={"User-Agent": "ForestMint/1.0"}), timeout=5) as r:
-            geo = json.loads(r.read().decode("utf-8"))
-        results = geo.get("results") or []
-        if not results:
-            raise ValueError("City not found")
-        lat, lon = results[0]["latitude"], results[0]["longitude"]
+        lat = detected.get("latitude") if detected else None
+        lon = detected.get("longitude") if detected else None
+        place_name = detected.get("city", city) if detected else city
+        if lat is None or lon is None:
+            geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={urllib.parse.quote(city)}&count=1&language=en"
+            with urllib.request.urlopen(urllib.request.Request(geo_url, headers={"User-Agent": "ForestMint/1.0"}), timeout=5) as r:
+                geo = json.loads(r.read().decode("utf-8"))
+            results = geo.get("results") or []
+            if not results:
+                raise ValueError("City not found")
+            lat, lon = results[0]["latitude"], results[0]["longitude"]
+            place_name = results[0].get("name", city)
         w_url = (
             f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
             "&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code,is_day"
@@ -83,7 +211,9 @@ def get_weather(cfg, force=False):
             forecast.append(entry)
         out = {
             "available": True,
-            "city": results[0].get("name", city),
+            "city": place_name or city,
+            "region": (detected or {}).get("region") or "",
+            "country": (detected or {}).get("country") or "",
             "unit": "F" if imperial else "C",
             "temp": _conv_temp(cur["temperature_2m"], imperial),
             "apparent": _conv_temp(cur["apparent_temperature"], imperial),

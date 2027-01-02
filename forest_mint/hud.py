@@ -301,7 +301,7 @@ class HudWindow(Gtk.Window):
             center_x0 = rail_w + (W - rail_w - center_w) / 2.0
         else:
             center_x0 = (W - center_w) / 2.0
-        lower_left_y = max(round(H * 0.48), H - bottom_offset - round(310 * s))
+        lower_left_y = max(round(H * 0.48), H - bottom_offset - round(342 * s))
         lower_right_y = max(round(H * 0.45), H - bottom_offset - round(455 * s))
         return {
             "rail_w": rail_w, "rail_right": pos == "right", "rail_position": pos,
@@ -541,8 +541,63 @@ class HudWindow(Gtk.Window):
             h12 = now.tm_hour % 12 or 12
             clock_str = f"{h12}:{now.tm_min:02d}" + (" AM" if now.tm_hour < 12 else " PM")
         cy = y + round(22 * s)
-        draw_text(cr, clock_str, x0 + w / 2.0, cy, 128 * s, t["accent_soft"], weight=900,
-                  align="center", spacing=-3.5 * s, shadow=True, family="Inter")
+        _, clock_h = draw_text(cr, clock_str, x0 + w / 2.0, cy, 128 * s, t["accent_soft"],
+                               weight=900, align="center", spacing=-3.5 * s, shadow=True,
+                               family="Inter")
+        self._paint_clock_weather(cr, x0 + w / 2.0, cy + clock_h + round(18 * s))
+
+    def _paint_clock_weather(self, cr, cx, y):
+        """Compact location + weather pill right below the big clock."""
+        s = self.s
+        t = self._tokens()
+        app = self.app
+        cfg = self._cfg()
+        d = app.data.get("weather") or {}
+        city = str(d.get("city") or cfg.get("city") or "Jakarta").strip()
+        available = bool(d.get("available"))
+        temp_txt = f"{d.get('temp')}°{d.get('unit') or 'C'}" if available and d.get("temp") is not None else "--°C"
+        desc = str(d.get("desc") or "").strip() if available else ""
+        size = 12.5 * s
+        pad_x = round(14 * s)
+        gap = round(7 * s)
+        sep_w = self._measure(cr, "•", size, "normal") + round(8 * s)
+        icon_size = round(18 * s)
+        city_w = self._measure(cr, city, size, "normal")
+        temp_w = self._measure(cr, temp_txt, size, "bold")
+        desc_w = self._measure(cr, desc, size, "normal") if desc else 0
+        content_w = icon_size + gap + city_w + sep_w + temp_w
+        if desc:
+            content_w += sep_w + desc_w
+        pill_h = round(34 * s)
+        pill_w = min(round(380 * s), content_w + pad_x * 2)
+        px = cx - pill_w / 2.0
+        self._glass(cr, px, y, pill_w, pill_h, pill_h / 2.0, alpha_add=0.02)
+        ix = px + pad_x
+        cy_mid = y + pill_h / 2.0
+        icon_pb = self._load_icon(d.get("icon") or "weather-clear-day.svg", icon_size) if available else None
+        if icon_pb is not None:
+            self._paint_pixbuf(cr, icon_pb, ix, cy_mid - icon_size / 2.0)
+        else:
+            draw_text(cr, "☀", ix, cy_mid - icon_size / 2.0, icon_size, t["accent_soft"], align="left")
+        tx = ix + icon_size + gap
+        text_y = cy_mid - round(9 * s)
+        _, _ = draw_text(cr, city, tx, text_y, size, t["text"], weight=600, shadow=True)
+        tx += city_w
+        draw_text(cr, "•", tx + round(4 * s), text_y, size, self._muted())
+        tx += sep_w
+        draw_text(cr, temp_txt, tx, text_y, size, t["accent"], weight=700, shadow=True)
+        tx += temp_w
+        if desc:
+            draw_text(cr, "•", tx + round(4 * s), text_y, size, self._muted())
+            tx += sep_w
+            max_desc_w = max(0.0, px + pill_w - pad_x - tx)
+            if desc_w > max_desc_w and max_desc_w > 0:
+                max_desc_w = max(1.0, max_desc_w)
+                draw_text(cr, desc, tx, text_y, size, self._muted(), max_w=max_desc_w, max_lines=1)
+            else:
+                draw_text(cr, desc, tx, text_y, size, self._muted())
+        self._add_clickable(px, y, pill_w, pill_h,
+                            lambda: app.refresh_widget("weather", force=True))
 
     def _paint_upper_left(self, cr, x, y, w):
         s = self.s
@@ -670,10 +725,12 @@ class HudWindow(Gtk.Window):
         cur_y = y
         mpris = app.data.get("mpris") or {}
         playing = bool(mpris.get("playing"))
-        if self._widget_on("lyrics") and playing and mpris.get("lyric"):
-            self._paint_lyrics(cr, x, cur_y, w, mpris)
-            cur_y = self._lyrics_bottom
-            cur_y += round(8 * s)
+        # Ruang lirik selalu direservasi dengan tinggi tetap supaya widget
+        # NOW PLAYING / FOCUS tidak naik-turun saat lirik muncul atau hilang.
+        if self._widget_on("lyrics"):
+            if playing:
+                self._paint_lyrics(cr, x, cur_y, w, mpris)
+            cur_y += round(122 * s) + round(8 * s)
         if self._widget_on("music"):
             cur_y = self._paint_now_playing(cr, x, cur_y, w, mpris)
             cur_y += round(12 * s)
@@ -687,7 +744,14 @@ class HudWindow(Gtk.Window):
         cy = y
         draw_text(cr, "SYNCED LYRICS", x, cy, 10 * s, self._muted())
         cy += round(15 * s)
-        _, h = draw_text(cr, mpris.get("lyric") or "", x, cy, 15 * s, "#f0fdf4", weight=600,
+        lyric = mpris.get("lyric") or ""
+        if not lyric:
+            _, hp = draw_text(cr, "No synced lyrics for this track", x, cy, 11 * s,
+                              self._muted(), italic=True, max_w=w, max_lines=1, shadow=True)
+            cy += hp
+            self._lyrics_bottom = cy
+            return cy
+        _, h = draw_text(cr, lyric, x, cy, 15 * s, "#f0fdf4", weight=600,
                          max_w=w, max_lines=2, shadow=True)
         cy += h + round(2 * s)
         romaji = str(mpris.get("lyric_romaji") or "").strip()
@@ -695,6 +759,18 @@ class HudWindow(Gtk.Window):
             _, hr = draw_text(cr, romaji, x, cy, 11 * s, t["accent_soft"], weight=500,
                               max_w=w, max_lines=2, shadow=True)
             cy += hr + round(3 * s)
+        translation = str(mpris.get("lyric_id") or "").strip()
+        if translation:
+            badge_w, badge_h = round(20 * s), round(14 * s)
+            badge_y = cy + round(1 * s)
+            fill_round(cr, x, badge_y, badge_w, badge_h, 4 * s, t["accent"], 0.16)
+            stroke_round(cr, x, badge_y, badge_w, badge_h, 4 * s, t["accent"], 0.30)
+            draw_text(cr, "ID", x + badge_w / 2.0, badge_y + round(1.5 * s), 8 * s,
+                      t["accent_soft"], weight=700, align="center")
+            tx = x + badge_w + round(6 * s)
+            _, ht = draw_text(cr, translation, tx, cy, 11.5 * s, "#f0fdf4", weight=500,
+                              max_w=w - (tx - x), max_lines=2, shadow=True)
+            cy += ht + round(3 * s)
         if mpris.get("lyric_next"):
             _, h2 = draw_text(cr, mpris.get("lyric_next"), x, cy, 11 * s, self._muted(),
                               italic=True, max_w=w, max_lines=1, shadow=True)

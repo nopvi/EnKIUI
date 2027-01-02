@@ -277,8 +277,9 @@ class PrefsWindow(Gtk.Window):
         self.clock24_sw = _switch(cfg.get("clock_24h", True) is not False)
         box.pack_start(_row("24-hour clock", self.clock24_sw, "Off uses 12-hour AM/PM"), False, False, 0)
 
-        self.city_entry = _entry(cfg.get("city", "Pune"), "e.g. Pune, London", width=200)
-        box.pack_start(_row("Weather city", self.city_entry), False, False, 0)
+        self.city_entry = _entry(cfg.get("city", ""), "Auto-detect when empty, e.g. Jakarta", width=220)
+        box.pack_start(_row("Weather city", self.city_entry,
+                            "Leave empty to auto-detect from your public IP."), False, False, 0)
 
         cities_raw = cfg.get("weather_cities")
         cities_txt = ", ".join(str(c) for c in cities_raw) if isinstance(cities_raw, list) else ""
@@ -678,7 +679,7 @@ class PrefsWindow(Gtk.Window):
 
         updates = {
             "clock_24h": bool(self.clock24_sw.get_active()),
-            "city": text(self.city_entry) or "Pune",
+            "city": text(self.city_entry),
             "weather_cities": cities,
             "weather_unit": self.unit_combo.get_active_id() or "celsius",
             "preferred_monitor": self.monitor_combo.get_active_id() or "primary",

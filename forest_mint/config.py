@@ -32,7 +32,7 @@ CONFIG_PATHS = [
 SECRET_KEYS = {"freellm_api_key", "ha_token"}
 
 CONFIG_DOCS = {
-    "city": ("Weather city", 'e.g. "Pune", "London"'),
+    "city": ("Weather city", 'e.g. "Jakarta", "London"; leave empty to auto-detect from IP'),
     "weather_cities": ("Optional list of cities to cycle on click", 'JSON array e.g. ["Pune", "London"]'),
     "weather_unit": ("Temperature unit", "celsius | fahrenheit"),
     "clock_24h": ("24-hour clock", "true | false (12-hour with AM/PM)"),

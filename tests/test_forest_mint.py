@@ -827,6 +827,52 @@ class LyricsTests(unittest.TestCase):
         self.assertIn("keshiki", media.to_romaji("この景色を眺めていたいから"))
         self.assertEqual(media.to_romaji(""), "")
 
+    def test_lyric_index_honours_lead(self):
+        from forest_mint.media import lyric_index
+        synced = [[1.0, "a"], [5.0, "b"], [10.0, "c"]]
+        self.assertEqual(lyric_index(synced, 0.0), -1)
+        self.assertEqual(lyric_index(synced, 0.8), 0)
+        self.assertEqual(lyric_index(synced, 4.8), 1)
+        self.assertEqual(lyric_index(synced, 4.8, lead=0.0), 0)
+        self.assertEqual(lyric_index(synced, 9.9), 2)
+        self.assertEqual(lyric_index([], 5.0), -1)
+
+    def test_translation_fetch_cache_and_google_fallback(self):
+        from forest_mint import media
+        tmp = Path(tempfile.mkdtemp(prefix="fm-test-tr-"))
+        old_fail = media._TRANSLATE_FAIL_UNTIL
+        old_mm_fail = media._MYMEMORY_FAIL_UNTIL
+        media._TRANSLATE_CACHE.clear()
+        media._TRANSLATE_FAIL_UNTIL = 0.0
+        media._MYMEMORY_FAIL_UNTIL = 0.0
+        try:
+            with mock.patch.object(media, "CACHE_DIR", tmp), \
+                 mock.patch.object(media, "_mymemory_translate",
+                                   return_value="Saya tidak bisa melihat anda") as mm, \
+                 mock.patch.object(media, "_google_translate",
+                                   return_value=("tidak dipakai", "en")) as gt:
+                out = media.fetch_lyric_translation("track1", "I cannot see you")
+                self.assertEqual(out, "Aku nggak bisa liat kamu")
+                self.assertEqual(media.lookup_lyric_translation("track1", "I cannot see you"), out)
+                self.assertEqual(media.fetch_lyric_translation("track1", "I cannot see you"), out)
+                self.assertEqual(mm.call_count, 1)
+                self.assertEqual(gt.call_count, 0)
+            media._TRANSLATE_CACHE.clear()
+            with mock.patch.object(media, "CACHE_DIR", tmp), \
+                 mock.patch.object(media, "_mymemory_translate", return_value=None), \
+                 mock.patch.object(media, "_google_translate",
+                                   return_value=("Aku pergi ke kota", "en")) as gt2:
+                out2 = media.fetch_lyric_translation("track2", "I go to town")
+                self.assertEqual(out2, "Aku pergi ke kota")
+                self.assertEqual(gt2.call_count, 1)
+                cached = json.loads((tmp / "translations_track2.json").read_text())
+                self.assertEqual(cached["lines"]["I go to town"], out2)
+        finally:
+            media._TRANSLATE_CACHE.clear()
+            media._TRANSLATE_FAIL_UNTIL = old_fail
+            media._MYMEMORY_FAIL_UNTIL = old_mm_fail
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def test_fetch_synced_lyrics_exact_and_search_fallback(self):
         from forest_mint import media
         exact = {"syncedLyrics": "[00:01.00]exact line"}
@@ -862,6 +908,97 @@ class LyricsTests(unittest.TestCase):
         from forest_mint import media
         with mock.patch.object(media, "_http_json", return_value=None):
             self.assertEqual(media._fetch_synced_lyrics("Unknown", "Nobody"), [])
+
+
+class SystemTests(unittest.TestCase):
+    def test_weather_labels_and_location_parsers(self):
+        from forest_mint import system
+        self.assertEqual(len(system.DAYS_EN), 7)
+        self.assertEqual(system.WMO_EN[51], "Light drizzle")
+        loc = system._loc_from_ipwho({
+            "success": True,
+            "city": "South Tangerang",
+            "region": "Banten",
+            "country": "Indonesia",
+            "latitude": -6.29,
+            "longitude": 106.68,
+            "timezone": {"id": "Asia/Jakarta"},
+        })
+        self.assertEqual(loc["city"], "South Tangerang")
+        self.assertEqual(loc["timezone"], "Asia/Jakarta")
+        self.assertEqual(loc["source"], "ipwho.is")
+        self.assertIsNone(system._loc_from_ipwho({"success": False}))
+        self.assertIsNone(system._loc_from_geojs({}))
+        geo = system._loc_from_geojs({
+            "city": "Jakarta", "region": "Jakarta", "country": "Indonesia",
+            "latitude": "-6.2", "longitude": "106.8", "timezone": "Asia/Jakarta",
+        })
+        self.assertEqual(geo["source"], "geojs")
+        self.assertEqual(geo["latitude"], -6.2)
+
+    def test_get_weather_uses_detected_location(self):
+        from forest_mint import system
+        tmp = Path(tempfile.mkdtemp(prefix="fm-test-weather-"))
+        payload = {
+            "current": {
+                "temperature_2m": 30.0,
+                "relative_humidity_2m": 80,
+                "apparent_temperature": 33.0,
+                "wind_speed_10m": 5.0,
+                "weather_code": 51,
+                "is_day": 1,
+            },
+            "daily": {
+                "time": ["2027-01-02", "2027-01-03", "2027-01-04"],
+                "temperature_2m_max": [31.0, 32.0, 33.0],
+                "temperature_2m_min": [24.0, 25.0, 25.0],
+                "weather_code": [51, 3, 2],
+            },
+        }
+
+        class _Resp:
+            def __init__(self, data):
+                self._data = json.dumps(data).encode()
+
+            def read(self):
+                return self._data
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        calls = []
+
+        def fake_urlopen(req, timeout=0):
+            calls.append(req.full_url)
+            return _Resp(payload)
+
+        loc = {
+            "city": "South Tangerang", "region": "Banten", "country": "Indonesia",
+            "latitude": -6.2928, "longitude": 106.681,
+            "timezone": "Asia/Jakarta", "source": "geojs",
+        }
+        cfg = {"city": "", "weather_unit": "celsius",
+               "refresh_intervals": {"weather_sec": 900}}
+        try:
+            with mock.patch.object(system, "CACHE_DIR", tmp), \
+                 mock.patch.object(system, "detect_location", return_value=loc), \
+                 mock.patch.object(system.urllib.request, "urlopen", side_effect=fake_urlopen):
+                out = system.get_weather(cfg, force=True)
+            self.assertTrue(out["available"])
+            self.assertEqual(out["city"], "South Tangerang")
+            self.assertEqual(out["region"], "Banten")
+            self.assertEqual(out["desc"], "Light drizzle")
+            self.assertEqual(out["temp"], 30)
+            self.assertEqual(out["forecast"][0]["day"], "TODAY")
+            self.assertEqual(out["forecast"][1]["day"], "Sunday")
+            self.assertEqual(len(calls), 1)
+            self.assertIn("latitude=-6.2928", calls[0])
+            self.assertIn("longitude=106.681", calls[0])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 class MossTests(unittest.TestCase):

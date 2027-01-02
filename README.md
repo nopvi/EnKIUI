@@ -167,12 +167,16 @@ The uninstaller stops the daemon, removes only files installed by `install.sh`, 
 
 ### HUD layout
 
-- **Center**: large clock + date.
-- **Left column**: Weather (click to cycle extra cities / refresh), To-Do checklist (`+`, pin, clear),
+- **Center**: large clock + date, with a compact weather pill underneath (icon, city,
+  temperature, condition; click to refresh).
+- **Left column**: Weather (click to cycle extra cities / refresh; when `city` is empty the
+  HUD auto-detects your approximate location from your public IP and caches it for 6 hours),
+  To-Do checklist (`+`, pin, clear),
   Now Playing + seek bar + playback controls, Synced Lyrics (LRCLIB lookup with `/api/search`
   fallback; Japanese kanji/kana lines show a Hepburn romaji line underneath when
   `python-pykakasi` is installed, and need a Japanese font such as `ttf-vlgothic` for the
-  glyphs), Focus timer.
+  glyphs; a casual Indonesian translation line is added automatically via MyMemory with a
+  Google Translate fallback and cached per track), Focus timer.
 - **Right column**: Agenda, System meters (CPU/RAM/Disk/Network/Battery/Temp), Quick Notes,
   GitHub contributions grid, Tech News / RSS feed.
 - **Bottom-left (above Now Playing)**: Notifications (swaync; hidden when empty) and

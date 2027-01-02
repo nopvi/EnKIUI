@@ -127,6 +127,9 @@ class ForestMintApp:
             "recorder": {},
         }
         self._mpris_at = time.monotonic()
+        self._active_lyric_key = None
+        self._translation_pending = set()
+        self._translation_retry = {}
         self._was_playing = False
         self._moss_sense_at = 0.0
         self._moss_sense_busy = False
@@ -328,6 +331,21 @@ class ForestMintApp:
             name = str(sel.get("name") or "")
             x = int(round(float(sel.get("x") or 0) / scale))
             y = int(round(float(sel.get("y") or 0) / scale))
+            # Prefer GDK monitor geometry for the actual layer-shell logical size.
+            # This avoids Hyprland/GDK scale-factor mismatches (e.g. fractional
+            # Hyprland scale reported as integer GDK scale factor).
+            if gdk_mon is not None:
+                try:
+                    geom = gdk_mon.get_geometry()
+                    gw, gh = int(geom.width), int(geom.height)
+                    gx, gy = int(geom.x), int(geom.y)
+                    if gw >= 320 and gh >= 240:
+                        w, h, x, y = gw, gh, gx, gy
+                        gscale = float(gdk_mon.get_scale_factor() or 0)
+                        if gscale > 0:
+                            scale = gscale
+                except Exception:
+                    pass
             return {
                 "width": w,
                 "height": h,
@@ -779,18 +797,101 @@ class ForestMintApp:
     def mpris_pos(self):
         mpris = self.data.get("mpris") or {}
         if not mpris.get("playing"):
-            return 0
+            return 0.0
         try:
-            pos = float(mpris.get("pos") or 0) + max(0.0, time.monotonic() - self._mpris_at)
+            pos = float(mpris.get("pos") or 0)
         except (TypeError, ValueError):
             pos = 0.0
+        # Only advance the clock while actually playing; a paused player
+        # reports a fixed Position that must not keep extrapolating.
+        if str(mpris.get("status") or "") != "Paused":
+            pos += max(0.0, time.monotonic() - self._mpris_at)
         try:
             total = float(mpris.get("len") or 0)
         except (TypeError, ValueError):
             total = 0.0
         if total > 0:
             pos = min(total, pos)
-        return int(max(0.0, pos))
+        return max(0.0, pos)
+
+    def _request_lyric_translation(self, track_key, line):
+        line = str(line or "").strip()
+        if not track_key or not line:
+            return
+        pending_key = (track_key, line)
+        if pending_key in self._translation_pending:
+            return
+        if time.monotonic() < self._translation_retry.get(pending_key, 0.0):
+            return
+        if len(self._translation_pending) > 200:
+            self._translation_pending.clear()
+        if len(self._translation_retry) > 200:
+            self._translation_retry.clear()
+        self._translation_pending.add(pending_key)
+
+        def run():
+            return media.fetch_lyric_translation(track_key, line)
+
+        def done(result):
+            self._translation_pending.discard(pending_key)
+            if result is None:
+                self._translation_retry[pending_key] = time.monotonic() + 30.0
+                return
+            self._translation_retry.pop(pending_key, None)
+            mpris = self.data.get("mpris") or {}
+            if str(mpris.get("track_key") or "") != track_key:
+                return
+            if (line == str(mpris.get("lyric") or "")
+                    and result != str(mpris.get("lyric_id") or "")):
+                mpris["lyric_id"] = result
+                self._hud_queue_full()
+
+        self._async(run, done, err=None)
+
+    def _apply_lyric_index(self, mpris, synced, idx, track_key):
+        if idx >= 0:
+            line = str(synced[idx][1])
+            nxt = str(synced[idx + 1][1]) if idx + 1 < len(synced) else ""
+            mpris["lyric"] = line
+            mpris["lyric_next"] = nxt
+            mpris["lyric_romaji"] = media.to_romaji(line)
+            mpris["lyric_next_romaji"] = media.to_romaji(nxt)
+            trans = media.lookup_lyric_translation(track_key, line)
+            mpris["lyric_id"] = trans or ""
+            if trans is None:
+                self._request_lyric_translation(track_key, line)
+            if nxt and media.lookup_lyric_translation(track_key, nxt) is None:
+                # Prefetch the next line so its translation is ready in time.
+                self._request_lyric_translation(track_key, nxt)
+        else:
+            mpris["lyric"] = ""
+            mpris["lyric_next"] = ""
+            mpris["lyric_romaji"] = ""
+            mpris["lyric_next_romaji"] = ""
+            mpris["lyric_id"] = ""
+            if synced:
+                first = str(synced[0][1])
+                if media.lookup_lyric_translation(track_key, first) is None:
+                    self._request_lyric_translation(track_key, first)
+        self._hud_queue_full()
+
+    def _lyric_tick(self):
+        if self._quitting:
+            return False
+        if not self._widget_on("lyrics"):
+            return True
+        mpris = self.data.get("mpris") or {}
+        synced = mpris.get("synced")
+        if not mpris.get("playing") or not isinstance(synced, list) or not synced:
+            self._active_lyric_key = None
+            return True
+        track_key = str(mpris.get("track_key") or "")
+        idx = media.lyric_index(synced, self.mpris_pos(), 0.25)
+        active = (track_key, idx)
+        if active != self._active_lyric_key:
+            self._active_lyric_key = active
+            self._apply_lyric_index(mpris, synced, idx, track_key)
+        return True
 
     def media_action(self, action, arg=""):
         def run():
@@ -2271,6 +2372,7 @@ class ForestMintApp:
         self._add_timer(clock_sec, self._clock_tick)
         self._add_timer(1, self._focus_tick)
         self._add_timer(1, self._recorder_tick)
+        self._timers.append(GLib.timeout_add(250, self._lyric_tick))
 
         def live_loop():
             if self._quitting:
